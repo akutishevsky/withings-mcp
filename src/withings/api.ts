@@ -1,8 +1,13 @@
-import { tokenStore } from "../auth/token-store.js";
+import { tokenStore, type TokenData } from "../auth/token-store.js";
 import { refreshWithingsToken } from "../auth/oauth.js";
 import { getOAuthConfig } from "../config.js";
 import { createLogger } from "../utils/logger.js";
-import { dateToUnixTimestamp } from "../utils/timestamp.js";
+import {
+  dateToUnixTimestamp,
+  endDateToUnixTimestamp,
+  endDateWithinOneDay,
+} from "../utils/timestamp.js";
+import { TokenRefreshError, WithingsApiError } from "./errors.js";
 import type {
   ApiParams,
   SleepGetResponse,
@@ -25,9 +30,95 @@ const WITHINGS_API_BASE = "https://wbsapi.withings.net";
 // Refresh tokens if they expire within this buffer (5 minutes)
 const EXPIRY_BUFFER_MS = 5 * 60 * 1000;
 
+// Refreshes in progress, by MCP token
+const refreshes = new Map<string, Promise<TokenData>>();
+
+/**
+ * Get new tokens to replace `held`, which has expired or was rejected.
+ *
+ * Tool calls often run in parallel and all notice at once, but Withings can
+ * refuse a refresh token that was just used. So they share one refresh, and a
+ * call that arrives after it has finished gets the tokens it stored.
+ */
+function refreshTokens(mcpToken: string, held: TokenData): Promise<TokenData> {
+  const running = refreshes.get(mcpToken);
+  if (running) {
+    return running;
+  }
+
+  const refresh = replaceStoredTokens(mcpToken, held).finally(() =>
+    refreshes.delete(mcpToken)
+  );
+  refreshes.set(mcpToken, refresh);
+  return refresh;
+}
+
+async function replaceStoredTokens(
+  mcpToken: string,
+  held: TokenData
+): Promise<TokenData> {
+  const stored = await tokenStore.getTokens(mcpToken);
+  if (!stored) {
+    throw new Error("Invalid or expired token");
+  }
+  if (stored.withingsAccessToken !== held.withingsAccessToken) {
+    return stored;
+  }
+
+  try {
+    const now = Date.now();
+    const refreshed = await refreshWithingsToken(
+      stored.withingsRefreshToken,
+      getOAuthConfig()
+    );
+
+    const updates = {
+      withingsAccessToken: refreshed.accessToken,
+      withingsRefreshToken: refreshed.refreshToken,
+      expiresAt: now + refreshed.expiresIn * 1000,
+    };
+    await tokenStore.updateTokens(mcpToken, updates);
+
+    logger.info("Token refresh successful");
+    return { ...stored, ...updates };
+  } catch (error) {
+    logger.error("Token refresh failed", { error: String(error) });
+    throw new TokenRefreshError(error);
+  }
+}
+
+/**
+ * Send one request to the Withings API
+ * @throws WithingsApiError if Withings reports a status other than success
+ */
+async function sendRequest<T>(
+  accessToken: string,
+  endpoint: string,
+  params: URLSearchParams
+): Promise<T> {
+  const response = await fetch(`${WITHINGS_API_BASE}${endpoint}`, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${accessToken}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: params.toString(),
+  });
+
+  const data = await response.json() as { status: number; body: T; error?: string };
+
+  // Check Withings API status
+  if (data.status !== 0) {
+    throw new WithingsApiError(data.status, data.error);
+  }
+
+  return data.body;
+}
+
 /**
  * Make an authenticated request to the Withings API
- * Automatically refreshes expired tokens
+ * Automatically refreshes expired tokens, and retries once with new tokens if
+ * Withings rejects the access token before its expected expiry
  */
 export async function makeWithingsRequest<T = unknown>(
   mcpToken: string,
@@ -42,38 +133,10 @@ export async function makeWithingsRequest<T = unknown>(
   }
 
   // Check if token is expired or about to expire
-  const now = Date.now();
-  const isExpiringSoon = tokenData.expiresAt - now < EXPIRY_BUFFER_MS;
-
+  const isExpiringSoon = tokenData.expiresAt - Date.now() < EXPIRY_BUFFER_MS;
   if (isExpiringSoon) {
     logger.info("Access token expired or expiring soon, refreshing");
-
-    try {
-      // Refresh the Withings token
-      const config = getOAuthConfig();
-      const refreshedTokens = await refreshWithingsToken(
-        tokenData.withingsRefreshToken,
-        config
-      );
-
-      // Update the stored tokens
-      await tokenStore.updateTokens(mcpToken, {
-        withingsAccessToken: refreshedTokens.accessToken,
-        withingsRefreshToken: refreshedTokens.refreshToken,
-        expiresAt: now + refreshedTokens.expiresIn * 1000,
-      });
-
-      // Get the updated token data
-      tokenData = await tokenStore.getTokens(mcpToken);
-      if (!tokenData) {
-        throw new Error("Failed to retrieve updated tokens");
-      }
-
-      logger.info("Token refresh successful");
-    } catch (error) {
-      logger.error("Token refresh failed", { error: String(error) });
-      throw new Error(`Failed to refresh access token: ${error}`);
-    }
+    tokenData = await refreshTokens(mcpToken, tokenData);
   }
 
   // Build request parameters
@@ -82,42 +145,19 @@ export async function makeWithingsRequest<T = unknown>(
     ...additionalParams,
   });
 
-  // Make request to Withings API
-  const response = await fetch(`${WITHINGS_API_BASE}${endpoint}`, {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${tokenData.withingsAccessToken}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: params.toString(),
-  });
+  try {
+    return await sendRequest<T>(tokenData.withingsAccessToken, endpoint, params);
+  } catch (error) {
+    const canRetry =
+      error instanceof WithingsApiError && error.isRejectedToken && !isExpiringSoon;
+    if (!canRetry) {
+      throw error;
+    }
 
-  const data = await response.json() as { status: number; body: T };
-
-  // Check Withings API status
-  if (data.status !== 0) {
-    const errorMessages: Record<number, string> = {
-      100: "The hash is missing, invalid, or does not match the provided email",
-      247: "The userid is either absent or invalid",
-      250: "The provided userid and/or Oauth credentials do not match",
-      286: "No such subscription was found",
-      293: "The callback URL is either absent or incorrect",
-      294: "No such subscription could be deleted",
-      304: "The comment is either invalid or larger than 255 characters",
-      305: "Too many notifications are already set",
-      328: "The user is deactivated",
-      342: "The signature (using Oauth) is invalid",
-      343: "Wrong Notification Callback Url doesn't exist",
-      601: "Too Many Requests",
-      2554: "Unknown action",
-      2555: "An unknown error occurred",
-    };
-
-    const errorMsg = errorMessages[data.status] || `Withings API error: ${data.status}`;
-    throw new Error(errorMsg);
+    logger.warn("Withings rejected the access token, refreshing and retrying");
+    tokenData = await refreshTokens(mcpToken, tokenData);
+    return await sendRequest<T>(tokenData.withingsAccessToken, endpoint, params);
   }
-
-  return data.body;
 }
 
 /**
@@ -131,7 +171,7 @@ export async function getSleep(
 ): Promise<SleepGetResponse> {
   const params: ApiParams = {
     startdate: dateToUnixTimestamp(startDate),
-    enddate: dateToUnixTimestamp(endDate),
+    enddate: endDateWithinOneDay(startDate, endDate),
   };
 
   if (dataFields) {
@@ -149,6 +189,7 @@ export async function getSleepSummary(
   startDateYmd?: string,
   endDateYmd?: string,
   lastUpdate?: number,
+  offset?: number,
   dataFields?: string
 ): Promise<SleepSummaryResponse> {
   const params: ApiParams = {};
@@ -160,6 +201,10 @@ export async function getSleepSummary(
     params.enddateymd = endDateYmd;
   } else {
     throw new Error("Either lastupdate or both startdateymd and enddateymd are required");
+  }
+
+  if (offset !== undefined) {
+    params.offset = offset;
   }
 
   if (dataFields) {
@@ -196,7 +241,7 @@ export async function getMeasures(
   }
 
   if (enddate !== undefined) {
-    params.enddate = dateToUnixTimestamp(enddate);
+    params.enddate = endDateToUnixTimestamp(enddate);
   }
 
   if (lastupdate !== undefined) {
@@ -293,7 +338,10 @@ export async function getIntradayActivity(
   }
 
   if (endDate !== undefined) {
-    params.enddate = dateToUnixTimestamp(endDate);
+    params.enddate =
+      startDate === undefined
+        ? endDateToUnixTimestamp(endDate)
+        : endDateWithinOneDay(startDate, endDate);
   }
 
   if (dataFields) {
@@ -333,7 +381,7 @@ export async function listHeartRecords(
   }
 
   if (endDate !== undefined) {
-    params.enddate = dateToUnixTimestamp(endDate);
+    params.enddate = endDateToUnixTimestamp(endDate);
   }
 
   if (offset !== undefined) {
@@ -383,7 +431,7 @@ export async function listStethoRecords(
   }
 
   if (endDate !== undefined) {
-    params.enddate = dateToUnixTimestamp(endDate);
+    params.enddate = endDateToUnixTimestamp(endDate);
   }
 
   if (offset !== undefined) {

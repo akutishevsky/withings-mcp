@@ -11,7 +11,7 @@ export function registerHeartTools(server: McpServer, mcpAccessToken: string) {
     {
       title: "Heart Records",
       description:
-        "Get a list of ECG (electrocardiogram) records with Afib (atrial fibrillation) classification for a given time period. Returns ECG metadata including signal IDs, timestamps, heart rate, Afib detection results, and blood pressure measurements (if taken with BPM Core). Use the signal ID from this list with get_heart_signal to retrieve the full ECG waveform data. IMPORTANT: Before executing this tool, if the user's request references relative dates (like 'today', 'yesterday', 'last week', 'this month'), check if there is a date/time MCP tool available to detect the current date and time first.",
+        "Get a list of ECG (electrocardiogram) records with Afib (atrial fibrillation) classification for a given time period. Returns ECG metadata including signal IDs, timestamps, heart rate, Afib detection results, and blood pressure measurements (if taken with BPM Core). In each record, ecg.afib is 0=negative, 1=positive, 2=inconclusive, and ecg.afib_details is -1=not processed, 0=negative, 1=positive, 2=inconclusive, 5=noise, 6=low heart rate, 7=high heart rate, 9=negative with normal heart rate, 10=negative with high heart rate, 11=positive with normal heart rate, 12=positive with high heart rate, 13=no diagnosis. Use ecg.signalid with get_heart_signal to retrieve the full ECG waveform data; a record may also carry stetho.signalid, which is for get_stetho_signal. IMPORTANT: Before executing this tool, if the user's request references relative dates (like 'today', 'yesterday', 'last week', 'this month'), check if there is a date/time MCP tool available to detect the current date and time first.",
       inputSchema: z.object({
         startdate: z
           .string()
@@ -23,7 +23,7 @@ export function registerHeartTools(server: McpServer, mcpAccessToken: string) {
           .string()
           .optional()
           .describe(
-            "End date in YYYY-MM-DD format (e.g., '2025-11-30')."
+            "End date in YYYY-MM-DD format (e.g., '2025-11-30'). Includes that whole day, in UTC."
           ),
         offset: z
           .number()
@@ -95,7 +95,8 @@ export function registerHeartTools(server: McpServer, mcpAccessToken: string) {
             args.with_intervals
           );
 
-          return toolResponse(signal);
+          // Add readable datetime fields for timestamps (heart_rate.date)
+          return toolResponse(addReadableTimestamps(signal));
         },
         { mcpAccessToken }
       );

@@ -32,7 +32,11 @@ export interface SleepSummary {
   enddate: number;
   date: string;
   timezone: string;
-  night_events?: Record<string, number[]>;
+  data?: {
+    /** Offsets in seconds, not timestamps. See addReadableNightEvents(). */
+    night_events?: Record<string, number[]> | string;
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
 }
 
@@ -51,6 +55,7 @@ export interface Measure {
   unit: number;
   algo?: number;
   fm?: number;
+  position?: number;
   [key: string]: unknown;
 }
 
@@ -80,7 +85,7 @@ export interface Workout {
   startdate: number;
   enddate: number;
   timezone: string;
-  data?: Record<string, number>;
+  data?: Record<string, number | string | null>;
   [key: string]: unknown;
 }
 
@@ -132,19 +137,22 @@ export interface DevicesResponse {
 }
 
 export interface GoalsResponse {
-  steps: { value: number };
-  sleep: { value: number };
-  weight: { value: number; unit: number };
+  goals?: {
+    steps?: number;
+    sleep?: number;
+    weight?: { value: number; unit: number; calculated_value?: number };
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
 }
 
 // --- Heart ---
 
 export interface HeartRecord {
-  signalid: number;
   timestamp: number;
-  ecg?: object;
-  bloodpressure?: object;
+  ecg?: { signalid: number; afib: number; afib_details?: number };
+  bloodpressure?: { diastole: number; systole: number };
+  stetho?: { signalid: number; vhd: number };
   [key: string]: unknown;
 }
 
@@ -159,6 +167,7 @@ export interface HeartSignalResponse {
   signal: number[];
   sampling_frequency: number;
   wearposition: number;
+  heart_rate?: { grpid: number; value: number; date: number; is_deleted: boolean };
   [key: string]: unknown;
 }
 

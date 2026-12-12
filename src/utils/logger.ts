@@ -14,6 +14,8 @@
  * - debug: Detailed diagnostic information (disabled in production)
  */
 
+import { TokenRefreshError, WithingsApiError } from "../withings/errors.js";
+
 const redactedFields = [
   // Authentication
   "token",
@@ -205,6 +207,12 @@ export function calculateDateRangeDays(
 export function categorizeError(error: unknown): string {
   if (!(error instanceof Error)) {
     return "unknown";
+  }
+
+  // Withings errors know their category from the status code, which is more
+  // reliable than matching words in their text
+  if (error instanceof WithingsApiError || error instanceof TokenRefreshError) {
+    return error.category;
   }
 
   const message = error.message.toLowerCase();

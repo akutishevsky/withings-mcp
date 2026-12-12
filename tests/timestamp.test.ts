@@ -277,16 +277,15 @@ describe("addReadableTimestamps", () => {
     expect(out[1].date).toBe("2024-01-15T11:30:00.000Z");
   });
 
-  // Timezone is resolved per-object, not inherited down the tree.
-  test("a nested object does NOT inherit the parent's timezone", () => {
+  test("a nested object inherits the nearest parent's timezone", () => {
     const out = addReadableTimestamps({
       timezone: "Europe/Paris",
-      startdate: WINTER_TS,
-      child: { startdate: WINTER_TS },
+      groups: [{ date: WINTER_TS }],
+      other: { timezone: "UTC", child: { date: WINTER_TS } },
     });
 
-    expect(out.startdate).toBe("2024-01-15 12:30:00 Europe/Paris");
-    expect(out.child.startdate).toBe("2024-01-15T11:30:00.000Z");
+    expect(out.groups[0].date).toBe("2024-01-15 12:30:00 Europe/Paris");
+    expect(out.other.child.date).toBe("2024-01-15 11:30:00 UTC");
   });
 
   test("returns null, undefined and primitives unchanged", () => {
@@ -335,78 +334,73 @@ describe("addReadableTimestamps", () => {
 });
 
 describe("addReadableNightEvents", () => {
-  test("converts each timestamp array using the object's timezone", () => {
+  // Example from the Withings spec for sleepv2-getsummary
+  const SPEC_START = 1758000000;
+
+  function summary(nightEvents: unknown, fields: Record<string, unknown> = {}) {
+    return { startdate: SPEC_START, data: { night_events: nightEvents }, ...fields };
+  }
+
+  test("adds up the offsets within one event type, as in the spec's example", () => {
+    const out = addReadableNightEvents(summary({ "4": [4860, 11640] }));
+
+    expect(out.data.night_events).toEqual({
+      "4": [formatTimestamp(1758004860), formatTimestamp(1758016500)],
+    });
+  });
+
+  test("counts each event type from startdate separately", () => {
+    const out = addReadableNightEvents(summary({ "1": [0, 60], "2": [600] }));
+
+    expect(out.data.night_events).toEqual({
+      "1": [formatTimestamp(SPEC_START), formatTimestamp(SPEC_START + 60)],
+      "2": [formatTimestamp(SPEC_START + 600)],
+    });
+  });
+
+  test("uses the summary's timezone", () => {
     const out = addReadableNightEvents({
       timezone: "Europe/Paris",
       startdate: WINTER_TS,
-      night_events: {
-        "1": [WINTER_TS, WINTER_TS + 60],
-        "2": [SUMMER_TS],
-      },
+      data: { night_events: { "1": [60] } },
     });
 
-    expect(out.night_events).toEqual({
-      "1": ["2024-01-15 12:30:00 Europe/Paris", "2024-01-15 12:31:00 Europe/Paris"],
-      "2": ["2024-07-17 12:00:00 Europe/Paris"],
-    });
+    expect(out.data.night_events).toEqual({ "1": ["2024-01-15 12:31:00 Europe/Paris"] });
   });
 
-  test("falls back to UTC ISO when no timezone is present", () => {
-    const out = addReadableNightEvents({
-      night_events: { "1": [WINTER_TS] },
-    });
-
-    expect(out.night_events).toEqual({ "1": ["2024-01-15T11:30:00.000Z"] });
+  test("accepts night_events encoded as a JSON string", () => {
+    const out = addReadableNightEvents(summary('{"4":[4860]}'));
+    expect(out.data.night_events).toEqual({ "4": [formatTimestamp(1758004860)] });
   });
 
-  test("leaves sibling fields intact and does not mutate the input", () => {
+  test("keeps sibling fields and does not mutate the input", () => {
     const input = {
-      timezone: "UTC",
-      sleep_score: 90,
-      night_events: { "1": [WINTER_TS] },
+      startdate: SPEC_START,
+      data: { sleep_score: 90, night_events: { "1": [5] } },
     };
     const out = addReadableNightEvents(input);
 
-    expect(out.timezone).toBe("UTC");
-    expect(out.sleep_score).toBe(90);
-    expect(input.night_events["1"]).toEqual([WINTER_TS]);
-    expect(out).not.toBe(input);
+    expect(out.startdate).toBe(SPEC_START);
+    expect(out.data.sleep_score).toBe(90);
+    expect(input.data.night_events["1"]).toEqual([5]);
   });
 
-  test("returns input unchanged when night_events is missing or falsy", () => {
-    const noEvents = { timezone: "UTC", startdate: WINTER_TS };
-    expect(addReadableNightEvents(noEvents)).toBe(noEvents);
-    expect(addReadableNightEvents(null)).toBeNull();
-    expect(addReadableNightEvents(undefined)).toBeUndefined();
-    expect(addReadableNightEvents({ night_events: null })).toEqual({
-      night_events: null,
-    });
+  test("keeps entries it does not understand", () => {
+    const out = addReadableNightEvents(summary({ "1": 5, "2": ["x"], "3": [] }));
+    expect(out.data.night_events).toEqual({ "1": 5, "2": ["x"], "3": [] });
   });
 
-  test("does NOT touch top-level timestamp fields — that is addReadableTimestamps' job", () => {
-    const out = addReadableNightEvents({
-      timezone: "Europe/Paris",
-      startdate: WINTER_TS,
-      night_events: { "1": [WINTER_TS] },
-    });
-
-    expect(out.startdate).toBe(WINTER_TS);
-  });
-
-  // KNOWN GAP: only array values are copied into the rebuilt night_events
-  // object, so any non-array entry is silently dropped rather than preserved.
-  test("KNOWN GAP: non-array night_events entries are dropped", () => {
-    const out = addReadableNightEvents({
-      night_events: { "1": [WINTER_TS], "2": WINTER_TS, "3": "oops" },
-    });
-
-    expect(Object.keys(out.night_events)).toEqual(["1"]);
-    expect(out.night_events["2"]).toBeUndefined();
-  });
-
-  test("empty night_events object stays empty", () => {
-    const out = addReadableNightEvents({ night_events: {} });
-    expect(out.night_events).toEqual({});
+  test.each([
+    ["no night_events", { startdate: SPEC_START, data: {} }],
+    ["an empty data array", { startdate: SPEC_START, data: [] }],
+    ["no data", { startdate: SPEC_START }],
+    ["null night_events", summary(null)],
+    ["an unparseable string", summary("oops")],
+    ["no startdate", { data: { night_events: { "1": [5] } } }],
+    ["null", null],
+    ["undefined", undefined],
+  ])("returns the input unchanged for %s", (_name, input) => {
+    expect(addReadableNightEvents(input)).toBe(input);
   });
 });
 

@@ -56,6 +56,31 @@ export function dateToUnixTimestamp(dateString: string): number {
   return Math.floor(date.getTime() / 1000);
 }
 
+const SECONDS_PER_DAY = 24 * 60 * 60;
+
+/**
+ * Converts a date string in YYYY-MM-DD format to the Unix timestamp of the last
+ * second of that day in UTC, so a range ending on that date includes the day
+ *
+ * @param dateString Date string in YYYY-MM-DD format (e.g., "2025-11-17")
+ * @returns Unix timestamp in seconds since epoch
+ * @throws Error if the date string is invalid or in wrong format
+ */
+export function endDateToUnixTimestamp(dateString: string): number {
+  return dateToUnixTimestamp(dateString) + SECONDS_PER_DAY - 1;
+}
+
+/**
+ * Like endDateToUnixTimestamp(), for endpoints that return at most 24 hours:
+ * the result is never more than 24 hours after the start date
+ */
+export function endDateWithinOneDay(startDate: string, endDate: string): number {
+  return Math.min(
+    endDateToUnixTimestamp(endDate),
+    dateToUnixTimestamp(startDate) + SECONDS_PER_DAY
+  );
+}
+
 /**
  * Converts a Unix timestamp to an ISO 8601 datetime string in UTC
  * @param timestamp Unix timestamp (seconds since epoch)
@@ -107,27 +132,40 @@ export function formatTimestampWithTimezone(
   }
 }
 
+/** Localized datetime string, or UTC ISO 8601 when no timezone is known */
+function readableTime(timestamp: number, timezone?: string): string {
+  return timezone
+    ? formatTimestampWithTimezone(timestamp, timezone)
+    : formatTimestamp(timestamp);
+}
+
+function isTimestampField(key: string, value: unknown): value is number {
+  return TIMESTAMP_FIELDS.includes(key) && typeof value === "number" && value > 0;
+}
+
 /**
  * Recursively processes an object and converts Unix timestamp fields to
- * human-readable datetime strings. If a timezone field is present in the
- * same object, timestamps are converted to that timezone. Otherwise, UTC is used.
+ * human-readable datetime strings. Timestamps are converted to the timezone of
+ * the same object, or else of the nearest parent that has one (get_measures
+ * puts it on the body, above the measure groups). Otherwise, UTC is used.
  *
  * For each timestamp field (e.g., "startdate"), the Unix timestamp is replaced
  * with a localized datetime string (e.g., "2024-01-15 11:30:00 Europe/Paris")
  * or UTC ISO 8601 string if no timezone is available.
  *
  * @param obj The object to process (can be nested)
+ * @param parentTimezone Timezone to use when the object has none of its own
  * @returns The processed object with timestamps replaced by readable datetime strings
  */
 // deno-lint-ignore no-explicit-any
-export function addReadableTimestamps(obj: any): any {
+export function addReadableTimestamps(obj: any, parentTimezone?: string): any {
   if (obj === null || obj === undefined) {
     return obj;
   }
 
   // Handle arrays
   if (Array.isArray(obj)) {
-    return obj.map((item) => addReadableTimestamps(item));
+    return obj.map((item) => addReadableTimestamps(item, parentTimezone));
   }
 
   // Handle objects
@@ -136,29 +174,16 @@ export function addReadableTimestamps(obj: any): any {
     const processed: any = {};
 
     // First pass: collect timezone if present
-    let timezone: string | undefined;
+    let timezone = parentTimezone;
     if (typeof obj.timezone === "string" && obj.timezone.length > 0) {
       timezone = obj.timezone;
     }
 
     // Second pass: process all fields
     for (const [key, value] of Object.entries(obj)) {
-      // Check if this is a timestamp field
-      if (
-        TIMESTAMP_FIELDS.includes(key) &&
-        typeof value === "number" &&
-        value > 0
-      ) {
-        // Replace timestamp with localized datetime string
-        if (timezone) {
-          processed[key] = formatTimestampWithTimezone(value, timezone);
-        } else {
-          processed[key] = formatTimestamp(value);
-        }
-      } else {
-        // Recursively process nested objects/arrays
-        processed[key] = addReadableTimestamps(value);
-      }
+      processed[key] = isTimestampField(key, value)
+        ? readableTime(value, timezone)
+        : addReadableTimestamps(value, timezone);
     }
 
     return processed;
@@ -169,40 +194,63 @@ export function addReadableTimestamps(obj: any): any {
 }
 
 /**
- * Special handling for night_events field in sleep data which contains
- * a dictionary where keys are event types and values are timestamp arrays.
- * Replaces timestamp values with localized datetime strings.
+ * Converts the night_events of a raw sleep summary into datetime strings.
  *
- * @param sleepData The sleep summary object containing night_events
- * @returns Processed object with night_events timestamps converted to datetime strings
+ * Withings nests night_events under `data` and encodes it as a dictionary of
+ * event type to an array of offsets in seconds. Within one array the first
+ * offset counts from the summary's startdate and each later one counts from the
+ * previous event of the same type, so `"4": [4860, 11640]` means startdate+4860
+ * and startdate+16500. The dictionary may also arrive as a JSON string.
+ *
+ * Must run BEFORE addReadableTimestamps(), which replaces the numeric startdate
+ * that the offsets are counted from.
+ *
+ * @param summary One raw item of a sleep summary `series`
+ * @returns The summary with readable night_events, or the input unchanged if
+ *   there is nothing that can be converted
  */
 // deno-lint-ignore no-explicit-any
-export function addReadableNightEvents(sleepData: any): any {
-  if (!sleepData || !sleepData.night_events) {
-    return sleepData;
+export function addReadableNightEvents(summary: any): any {
+  const start = summary?.startdate;
+  const events = parseNightEvents(summary?.data?.night_events);
+  if (typeof start !== "number" || !events) {
+    return summary;
   }
 
-  // Check if timezone is available in sleep data
   const timezone =
-    typeof sleepData.timezone === "string" && sleepData.timezone.length > 0
-      ? sleepData.timezone
+    typeof summary.timezone === "string" && summary.timezone.length > 0
+      ? summary.timezone
       : undefined;
 
-  // deno-lint-ignore no-explicit-any
-  const processedNightEvents: any = {};
+  const readable: Record<string, unknown> = {};
+  for (const [eventType, offsets] of Object.entries(events)) {
+    // Leave anything unexpected as it came rather than inventing a time for it
+    if (!Array.isArray(offsets) || !offsets.every((o) => typeof o === "number")) {
+      readable[eventType] = offsets;
+      continue;
+    }
 
-  for (const [eventType, timestamps] of Object.entries(
-    sleepData.night_events
-  )) {
-    if (Array.isArray(timestamps)) {
-      processedNightEvents[eventType] = timestamps.map((ts: number) =>
-        timezone ? formatTimestampWithTimezone(ts, timezone) : formatTimestamp(ts)
-      );
+    let time = start;
+    readable[eventType] = offsets.map((offset: number) => {
+      time += offset;
+      return readableTime(time, timezone);
+    });
+  }
+
+  return { ...summary, data: { ...summary.data, night_events: readable } };
+}
+
+function parseNightEvents(value: unknown): Record<string, unknown> | undefined {
+  let parsed = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return undefined;
     }
   }
 
-  return {
-    ...sleepData,
-    night_events: processedNightEvents,
-  };
+  return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : undefined;
 }
