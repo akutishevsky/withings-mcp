@@ -182,21 +182,24 @@ export async function getSleep(
 }
 
 /**
- * Get sleep summary data (aggregated metrics)
+ * Parameters shared by the endpoints that return one entry per day. These take
+ * dates as text rather than as timestamps.
  */
-export async function getSleepSummary(
-  mcpToken: string,
+function dailyParams(
   startDateYmd?: string,
   endDateYmd?: string,
   lastUpdate?: number,
   offset?: number,
   dataFields?: string
-): Promise<SleepSummaryResponse> {
+): ApiParams {
   const params: ApiParams = {};
 
   if (lastUpdate) {
     params.lastupdate = lastUpdate;
   } else if (startDateYmd && endDateYmd) {
+    // Only for the error they throw when a date is malformed or does not exist
+    dateToUnixTimestamp(startDateYmd);
+    dateToUnixTimestamp(endDateYmd);
     params.startdateymd = startDateYmd;
     params.enddateymd = endDateYmd;
   } else {
@@ -210,6 +213,22 @@ export async function getSleepSummary(
   if (dataFields) {
     params.data_fields = dataFields;
   }
+
+  return params;
+}
+
+/**
+ * Get sleep summary data (aggregated metrics)
+ */
+export async function getSleepSummary(
+  mcpToken: string,
+  startDateYmd?: string,
+  endDateYmd?: string,
+  lastUpdate?: number,
+  offset?: number,
+  dataFields?: string
+): Promise<SleepSummaryResponse> {
+  const params = dailyParams(startDateYmd, endDateYmd, lastUpdate, offset, dataFields);
 
   return await makeWithingsRequest<SleepSummaryResponse>(mcpToken, "/v2/sleep", "getsummary", params);
 }
@@ -266,24 +285,7 @@ export async function getWorkouts(
   offset?: number,
   dataFields?: string
 ): Promise<WorkoutsResponse> {
-  const params: ApiParams = {};
-
-  if (lastUpdate) {
-    params.lastupdate = lastUpdate;
-  } else if (startDateYmd && endDateYmd) {
-    params.startdateymd = startDateYmd;
-    params.enddateymd = endDateYmd;
-  } else {
-    throw new Error("Either lastupdate or both startdateymd and enddateymd are required");
-  }
-
-  if (offset !== undefined) {
-    params.offset = offset;
-  }
-
-  if (dataFields) {
-    params.data_fields = dataFields;
-  }
+  const params = dailyParams(startDateYmd, endDateYmd, lastUpdate, offset, dataFields);
 
   return await makeWithingsRequest<WorkoutsResponse>(mcpToken, "/v2/measure", "getworkouts", params);
 }
@@ -299,24 +301,7 @@ export async function getActivity(
   offset?: number,
   dataFields?: string
 ): Promise<ActivityResponse> {
-  const params: ApiParams = {};
-
-  if (lastUpdate) {
-    params.lastupdate = lastUpdate;
-  } else if (startDateYmd && endDateYmd) {
-    params.startdateymd = startDateYmd;
-    params.enddateymd = endDateYmd;
-  } else {
-    throw new Error("Either lastupdate or both startdateymd and enddateymd are required");
-  }
-
-  if (offset !== undefined) {
-    params.offset = offset;
-  }
-
-  if (dataFields) {
-    params.data_fields = dataFields;
-  }
+  const params = dailyParams(startDateYmd, endDateYmd, lastUpdate, offset, dataFields);
 
   return await makeWithingsRequest<ActivityResponse>(mcpToken, "/v2/measure", "getactivity", params);
 }

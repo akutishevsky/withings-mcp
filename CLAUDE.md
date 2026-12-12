@@ -130,12 +130,14 @@ MCP tools accept dates in human-readable YYYY-MM-DD format (e.g., "2025-11-17") 
 **Function:** `dateToUnixTimestamp(dateString: string): number`
 - Accepts: YYYY-MM-DD format (e.g., "2025-11-17")
 - Returns: Unix timestamp in seconds since epoch (midnight UTC)
-- Validates: Format, month (1-12), day (1-31), and date validity
+- Validates: Format, and that the date exists (2025-02-30 is rejected, not moved to March)
 - Throws: Clear errors for invalid dates
 
 **End dates include the whole day (UTC).** `enddate` is sent as the last second of that day via `endDateToUnixTimestamp()`. For endpoints that return at most 24 hours (`get_sleep`, `get_hrv`, `get_intraday_activity`), `endDateWithinOneDay()` also caps it at 24 hours after `startdate`.
 
 **Used by:** Tools that accept date parameters (`get_sleep`, `get_hrv`, `get_measures`, `get_intraday_activity`, `list_heart_records`, `list_stetho_records`)
+
+`get_sleep_summary`, `get_workouts` and `get_activity` send their dates to Withings as text, but `dailyParams()` (src/withings/api.ts) runs them through the same function first, so a date that does not exist is refused there too.
 
 #### Output: Unix Timestamp → Timezone-Aware Datetime
 

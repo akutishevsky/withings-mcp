@@ -405,3 +405,40 @@ describe("Withings errors", () => {
     expect(text).toContain("disconnect this server and connect it again");
   });
 });
+
+describe("a date that does not exist", () => {
+  test.each([
+    ["get_sleep", "startdate", "enddate"],
+    ["get_hrv", "startdate", "enddate"],
+    ["get_measures", "startdate", "enddate"],
+    ["get_intraday_activity", "startdate", "enddate"],
+    ["list_heart_records", "startdate", "enddate"],
+    ["list_stetho_records", "startdate", "enddate"],
+    ["get_sleep_summary", "startdateymd", "enddateymd"],
+    ["get_workouts", "startdateymd", "enddateymd"],
+    ["get_activity", "startdateymd", "enddateymd"],
+  ])("%s refuses it instead of using another month", async (name, start, end) => {
+    const ranges = [
+      { [start]: "2025-02-01", [end]: "2025-02-30" },
+      { [start]: "2025-02-30", [end]: "2025-03-01" },
+    ];
+
+    for (const range of ranges) {
+      const result = await harness.call(name, range);
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("2025-02-30 does not exist");
+    }
+    expect(harness.requests).toHaveLength(0);
+  });
+
+  test.each(["get_sleep_summary", "get_workouts", "get_activity"])(
+    "%s still sends valid dates as text",
+    async (name) => {
+      harness.respondWith(() => ok({ series: [], activities: [] }));
+      const range = { startdateymd: "2024-02-01", enddateymd: "2024-02-29" };
+
+      expect((await harness.call(name, range)).isError).toBe(false);
+      expect(harness.requests[0].params).toMatchObject(range);
+    }
+  );
+});

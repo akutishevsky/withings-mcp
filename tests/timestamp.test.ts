@@ -1,14 +1,10 @@
 /**
  * Unit tests for src/utils/timestamp.ts
- *
- * These tests assert what the code ACTUALLY does today, including a couple of
- * places where the real behaviour is looser than the doc comments suggest.
- * Those are called out inline as KNOWN GAP so the suite records reality rather
- * than an aspiration.
  */
 import { describe, test, expect } from "bun:test";
 import {
   dateToUnixTimestamp,
+  endDateToUnixTimestamp,
   formatTimestamp,
   formatTimestampWithTimezone,
   addReadableTimestamps,
@@ -84,23 +80,31 @@ describe("dateToUnixTimestamp", () => {
     );
   });
 
-  // KNOWN GAP: validation only range-checks month (1-12) and day (1-31); it
-  // never checks the day against the actual length of that month. Date.UTC()
-  // silently rolls the overflow forward, so calendar-impossible dates are
-  // accepted and quietly resolve to a DIFFERENT day. Documented, not endorsed.
-  test("KNOWN GAP: impossible dates roll over instead of throwing", () => {
-    // 2025-02-30 does not exist; it becomes 2025-03-02.
-    const rolled = dateToUnixTimestamp("2025-02-30");
-    expect(formatTimestamp(rolled)).toBe("2025-03-02T00:00:00.000Z");
+  test.each([
+    ["2025-02-29"], // Not a leap year
+    ["2025-02-30"],
+    ["2024-02-30"], // Not even in a leap year
+    ["1900-02-29"], // Divisible by 100 but not 400, so not a leap year
+    ["2025-04-31"],
+    ["2025-06-31"],
+    ["2025-09-31"],
+    ["2025-11-31"],
+  ])("rejects a day the month does not have (%s)", (input) => {
+    const message = `Invalid date: ${input} does not exist.`;
+    expect(() => dateToUnixTimestamp(input)).toThrow(message);
+    expect(() => endDateToUnixTimestamp(input)).toThrow(message);
+  });
 
-    // 2025 is not a leap year, so 2025-02-29 becomes 2025-03-01.
-    expect(formatTimestamp(dateToUnixTimestamp("2025-02-29"))).toBe(
-      "2025-03-01T00:00:00.000Z"
-    );
-
-    // 2025-04-31 does not exist; it becomes 2025-05-01.
-    expect(formatTimestamp(dateToUnixTimestamp("2025-04-31"))).toBe(
-      "2025-05-01T00:00:00.000Z"
+  test.each([
+    ["2024-02-29"], // Leap day
+    ["2000-02-29"], // Divisible by 400, so a leap year
+    ["2025-02-28"],
+    ["2025-01-31"],
+    ["2025-04-30"],
+    ["2025-12-31"],
+  ])("accepts the last day of a month (%s)", (input) => {
+    expect(formatTimestamp(dateToUnixTimestamp(input))).toBe(
+      `${input}T00:00:00.000Z`
     );
   });
 });
