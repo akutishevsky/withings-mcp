@@ -80,7 +80,7 @@ export interface Workout {
   startdate: number;
   enddate: number;
   timezone: string;
-  data?: Record<string, number>;
+  data?: Record<string, number | string | null>;
   [key: string]: unknown;
 }
 

@@ -56,6 +56,42 @@ describe("get_workouts", () => {
   });
 });
 
+describe("get_workouts data_fields", () => {
+  test("requests every field in the Withings spec by default", async () => {
+    await harness.call("get_workouts", RANGE);
+
+    expect(harness.requests[0].params.data_fields.split(",").sort()).toEqual(
+      [
+        "algo_pause_duration",
+        "calories",
+        "core_body_temperature_avg",
+        "core_body_temperature_max",
+        "core_body_temperature_min",
+        "core_body_temperature_status",
+        "distance",
+        "elevation",
+        "hr_average",
+        "hr_max",
+        "hr_min",
+        "hr_zone_0",
+        "hr_zone_1",
+        "hr_zone_2",
+        "hr_zone_3",
+        "intensity",
+        "manual_calories",
+        "manual_distance",
+        "manual_intensity",
+        "pause_duration",
+        "pool_laps",
+        "pool_length",
+        "spo2_average",
+        "steps",
+        "strokes",
+      ]
+    );
+  });
+});
+
 describe("get_measures", () => {
   async function measure(fields: Record<string, unknown>) {
     harness.respondWith(() =>
