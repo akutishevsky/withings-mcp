@@ -50,7 +50,9 @@ src/
 │   ├── heart.ts             # Heart API: list_heart_records, get_heart_signal
 │   └── stetho.ts            # Stetho API: list_stetho_records, get_stetho_signal
 ├── withings/                # Withings API Integration
-│   └── api.ts               # Withings API client & request handling
+│   ├── api.ts               # Withings API client & request handling
+│   ├── errors.ts            # WithingsApiError: status code → message & analytics category
+│   └── reference.ts         # Labels for numeric codes (measure types, workouts, devices, AFib, positions)
 ├── types/                    # TypeScript type definitions
 │   ├── hono.ts              # Hono app environment types (AppEnv, AppContext)
 │   └── withings.ts          # Withings API response interfaces & param types
@@ -130,14 +132,16 @@ MCP tools accept dates in human-readable YYYY-MM-DD format (e.g., "2025-11-17") 
 - Validates: Format, month (1-12), day (1-31), and date validity
 - Throws: Clear errors for invalid dates
 
-**Used by:** Tools that accept date parameters (`get_sleep`, `get_measures`, `get_intraday_activity`, `list_heart_records`, `list_stetho_records`)
+**End dates include the whole day (UTC).** `enddate` is sent as the last second of that day via `endDateToUnixTimestamp()`. For endpoints that return at most 24 hours (`get_sleep`, `get_hrv`, `get_intraday_activity`), `endDateWithinOneDay()` also caps it at 24 hours after `startdate`.
+
+**Used by:** Tools that accept date parameters (`get_sleep`, `get_hrv`, `get_measures`, `get_intraday_activity`, `list_heart_records`, `list_stetho_records`)
 
 #### Output: Unix Timestamp → Timezone-Aware Datetime
 
 The server automatically converts Unix timestamps in API responses to human-readable datetime strings using timezone information from the Withings API.
 
 **Conversion Behavior:**
-- **With timezone field**: Timestamps are converted to localized datetime in the format `"2024-01-15 12:30:00 Europe/Paris"`
+- **With timezone field** (on the same object, or else the nearest parent that has one): Timestamps are converted to localized datetime in the format `"2024-01-15 12:30:00 Europe/Paris"`
 - **Without timezone field**: Timestamps fall back to UTC ISO 8601 format `"2024-01-15T11:30:00.000Z"`
 - Original Unix timestamp values are **replaced** with readable datetime strings in tool responses
 
@@ -145,7 +149,7 @@ The server automatically converts Unix timestamps in API responses to human-read
 `startdate`, `enddate`, `date`, `created`, `modified`, `timestamp`, `first_session_date`, `last_session_date`, `birthdate`, `lastupdate`
 
 **Special Handling:**
-- **night_events** in sleep data: Array of timestamps converted to localized datetime strings
+- **night_events** in sleep summaries: nested under `data`, these are **offsets in seconds, not timestamps**. Within each event type the first counts from `startdate` and each later one from the previous event of that type. `addReadableNightEvents()` resolves them to datetime strings and must run **before** `addReadableTimestamps()`, which replaces the numeric `startdate`
 - **Nested objects**: Recursively processes all nested timestamp fields
 
 **Example Transformation:**
@@ -170,7 +174,8 @@ The server automatically converts Unix timestamps in API responses to human-read
 - `formatTimestamp()`: Converts to UTC ISO 8601
 - `formatTimestampWithTimezone()`: Converts to localized datetime using Intl.DateTimeFormat
 - `addReadableTimestamps()`: Recursively processes objects and replaces timestamp fields
-- `addReadableNightEvents()`: Special handler for sleep data night_events arrays
+- `endDateToUnixTimestamp()` / `endDateWithinOneDay()`: Convert an inclusive end date
+- `addReadableNightEvents()`: Resolves the night_events offsets of a sleep summary
 
 ### OAuth 2.0 Flow Architecture
 
@@ -351,7 +356,7 @@ Retrieves high-frequency sleep data captured during sleep, including sleep stage
 - `enddate`: End date (YYYY-MM-DD format, max 24h range from startdate)
 - `data_fields`: Optional comma-separated list of specific fields
 
-**Note:** If startdate and enddate are separated by more than 24h, only the first 24h after startdate will be returned.
+**Note:** If startdate and enddate are separated by more than 24h, only the first 24h after startdate will be returned. Each entry's `state` is a code (0 awake, 1 light, 2 deep, 3 REM, 4 manual, 5 unspecified, 15 out of bed), explained in the tool description.
 
 #### get_sleep_summary
 
@@ -360,11 +365,13 @@ Retrieves sleep summary data including:
 - Heart rate metrics during sleep
 - Breathing quality
 - Sleep score
+- Core body temperature (average, min, max, status)
 
 **Parameters:**
 - `startdateymd`: Start date (YYYY-MM-DD format)
 - `enddateymd`: End date (YYYY-MM-DD format)
 - `lastupdate`: Unix timestamp for sync (alternative to date range)
+- `offset`: Pagination offset (the spec reports `more`/`offset` in the response but does not list it as a request parameter)
 - `data_fields`: Optional comma-separated list of specific fields
 
 #### get_hrv
@@ -390,6 +397,7 @@ Retrieves health measures with automatic type descriptions and calculated values
 - Temperature (body, skin)
 - Advanced metrics (VO2 max, vascular age, metabolic age, BMR)
 - ECG intervals, atrial fibrillation detection
+- Blood glucose, urine biomarkers, and pulse oximeter readings (Smart Meter and urine analysis devices)
 - Body composition details (hydration, visceral fat, extracellular/intracellular water)
 
 **Parameters:**
@@ -400,7 +408,7 @@ Retrieves health measures with automatic type descriptions and calculated values
 - `lastupdate`: Unix timestamp for sync (alternative to date range)
 - `offset`: Pagination offset
 
-**Response enhancement:** Each measure includes `type_description` and `calculated_value` fields added by the server.
+**Response enhancement:** Each measure includes `type_description` and `calculated_value` fields added by the server, `position_description` when the body position is known, and `value_description` for type 130, whose value is an atrial fibrillation classification rather than a quantity.
 
 #### get_workouts
 
@@ -410,13 +418,14 @@ Retrieves workout summaries with comprehensive metrics:
 - Distance, steps, elevation
 - Swimming metrics (laps, strokes, pool length)
 - SpO2 levels and pause durations
+- Core body temperature (average, min, max, status)
 
 **Parameters:**
 - `startdateymd`: Start date (YYYY-MM-DD format)
 - `enddateymd`: End date (YYYY-MM-DD format)
 - `lastupdate`: Unix timestamp for sync
 - `offset`: Pagination offset
-- `data_fields`: Comma-separated list of fields (defaults to all fields)
+- `data_fields`: Comma-separated list of fields (defaults to all fields in the spec; the list is explicit, so new fields must be added to it)
 
 **Response transformation:** The `category` field (workout type) and `model` field (device name) are replaced with human-readable descriptions instead of numeric IDs. For example, category `36` becomes `"Other"` and model `59` becomes `"Activite Steel HR Sport Edition"`.
 
@@ -443,6 +452,9 @@ Retrieves high-frequency intraday activity data captured throughout the day:
 - Swimming metrics (strokes, pool laps, duration)
 - Heart rate and SpO2 measurements
 - HRV metrics (RMSSD, SDNN1, quality score)
+- Core body temperature, respiration rate and chest movement rate
+
+The `series` keys are raw Unix seconds, as with `get_hrv`.
 
 **Parameters:**
 - `startdate`: Start date (YYYY-MM-DD format, e.g., '2025-11-17', optional)
@@ -471,7 +483,7 @@ Retrieves list of devices linked to the user's account:
 Retrieves the user's health and fitness goals:
 - Steps: Daily step count target
 - Sleep: Daily sleep duration target (in seconds)
-- Weight: Target weight (with value and unit)
+- Weight: Target weight (value, unit as a power of ten, and `calculated_value` in kilograms added by the server)
 
 **Parameters:** None required
 
@@ -483,7 +495,7 @@ Retrieves list of ECG (electrocardiogram) recordings:
 - Signal IDs (for fetching full waveform data)
 - Timestamps
 - Heart rate measurements
-- Afib (atrial fibrillation) detection results
+- Afib (atrial fibrillation) detection results, including the detailed `afib_details` code
 - Blood pressure measurements (if taken with BPM Core)
 
 **Parameters:**
@@ -601,9 +613,11 @@ Tools are registered using a centralized approach:
 - Scopes: `user.metrics,user.activity,user.sleepevents,user.info`
 - Token response format uses `action: "requesttoken"` and returns `status: 0` on success
 
+**Keeping up with the API**: Withings publishes no changelog. The current spec is at https://developer.withings.com/openapi.yaml; diff it against `src/withings/reference.ts` and the `data_fields` lists in `src/tools/` to find new codes and fields.
+
 **API Endpoints** (src/withings/api.ts):
 - Base URL: `https://wbsapi.withings.net`
-- Sleep: `/v2/sleep` with action `getsummary`
+- Sleep: `/v2/sleep` with actions `get` and `getsummary`
 - Measures: `/measure` with action `getmeas`
 - Workouts: `/v2/measure` with action `getworkouts`
 - Activity: `/v2/measure` with action `getactivity`
@@ -619,7 +633,8 @@ Tools are registered using a centralized approach:
 - `makeWithingsRequest<T>()`: Generic authenticated request handler with typed responses (interfaces in src/types/withings.ts)
 - Automatically maps MCP tokens to Withings tokens via token store
 - **Automatic Token Refresh**: Checks if Withings access token is expired or expiring within 5 minutes, and automatically refreshes it using the refresh token before making API calls
-- Error handling for Withings API status codes (status !== 0)
+- **Rejected tokens**: If Withings answers 401 or 343, the token is refreshed and the request retried once. Tokens that a parallel call has already refreshed are reused instead of refreshing again
+- Any status other than 0 throws `WithingsApiError` (src/withings/errors.ts), which carries the status, its meaning and any explanation from Withings
 - All requests use POST with `application/x-www-form-urlencoded` content type
 
 # Claude Code Operating Instructions

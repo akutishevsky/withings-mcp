@@ -122,13 +122,14 @@ Once connected, Claude can use these tools to access your data:
 
 #### Sleep & Activity
 - `get_hrv` - Minute-level RMSSD, SDNN, and quality scores captured during sleep
+- `get_sleep` - Minute-level sleep stages, heart rate, and breathing
 - `get_sleep_summary` - Sleep duration, stages (light/deep/REM), heart rate, breathing, sleep score
 - `get_activity` - Daily steps, distance, calories, elevation, activity durations
 - `get_intraday_activity` - High-frequency activity data throughout the day
 - `get_workouts` - Detailed workout summaries with heart rate zones and metrics
 
 #### Body Measurements
-- `get_measures` - Weight, body composition, blood pressure, heart rate, temperature, VO2 max, and more
+- `get_measures` - Weight, body composition, blood pressure, heart rate, temperature, VO2 max, blood glucose, urine biomarkers, and more
 
 #### Devices & Goals
 - `get_user_devices` - List of connected Withings devices
