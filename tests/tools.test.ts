@@ -123,6 +123,15 @@ describe("get_measures", () => {
     expect(await measure({ type: 139, value: 1 })).not.toHaveProperty("value_description");
   });
 
+  test.each([
+    [7235, -2, 72.35],
+    [40032, -3, 40.032],
+    [120, 0, 120],
+    [5, 2, 500],
+  ])("scales %d by 10^%d exactly", async (value, unit, expected) => {
+    expect((await measure({ type: 1, value, unit })).calculated_value).toBe(expected);
+  });
+
   test("names the body position when it is known", async () => {
     expect((await measure({ type: 173, position: 0 })).position_description).toBe("Right wrist");
     expect((await measure({ type: 173, position: 10 })).position_description).toBe("Left leg");
@@ -206,4 +215,23 @@ describe("enddate", () => {
 
 test.each(["get_sleep", "get_hrv"])("%s explains the sleep state codes", (tool) => {
   expect(harness.description(tool)).toContain("3=REM sleep");
+});
+
+describe("get_user_goals", () => {
+  test("adds the weight goal in kilograms", async () => {
+    harness.respondWith(() =>
+      ok({ goals: { steps: 10000, sleep: 28800, weight: { value: 70500, unit: -3 } } })
+    );
+
+    const { data } = await harness.call("get_user_goals");
+    expect(data.goals.weight).toEqual({ value: 70500, unit: -3, calculated_value: 70.5 });
+  });
+
+  test.each([[{ steps: 10000 }], [{ weight: null }], [{ weight: [] }]])(
+    "passes %j through when there is no weight goal",
+    async (goals) => {
+      harness.respondWith(() => ok({ goals }));
+      expect((await harness.call("get_user_goals")).data).toEqual({ goals });
+    }
+  );
 });

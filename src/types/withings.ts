@@ -137,9 +137,12 @@ export interface DevicesResponse {
 }
 
 export interface GoalsResponse {
-  steps: { value: number };
-  sleep: { value: number };
-  weight: { value: number; unit: number };
+  goals?: {
+    steps?: number;
+    sleep?: number;
+    weight?: { value: number; unit: number; calculated_value?: number };
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
 }
 

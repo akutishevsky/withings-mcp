@@ -344,3 +344,12 @@ export const POSITION_MAP: Record<number, string> = {
   30: "Hold right",
   31: "Hold left",
 };
+
+/**
+ * Withings sends a quantity as an integer and a power of ten: 70500 and -3 is
+ * 70.5. Parsing the decimal avoids the noise of multiplying by 10^-n, which
+ * turns 7235 and -2 into 72.35000000000001.
+ */
+export function scaledValue(value: number, unit: number): number {
+  return Number(`${value}e${unit}`);
+}

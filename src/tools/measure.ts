@@ -13,6 +13,7 @@ import {
   MEASURE_TYPE_MAP,
   POSITION_MAP,
   WORKOUT_CATEGORY_MAP,
+  scaledValue,
 } from "../withings/reference.js";
 import { withAnalytics, TOOL_ANNOTATIONS, toolResponse } from "./index.js";
 import type { MeasureGroup, Measure, Workout } from "../types/withings.js";
@@ -91,8 +92,7 @@ export function registerMeasureTools(server: McpServer, mcpAccessToken: string) 
             measures.measuregrps = measures.measuregrps.map((grp: MeasureGroup) => {
               if (grp.measures) {
                 grp.measures = grp.measures.map((measure: Measure) => {
-                  const calculatedValue =
-                    measure.value * Math.pow(10, measure.unit);
+                  const calculatedValue = scaledValue(measure.value, measure.unit);
                   // Destructure to remove deprecated fields
                   const { algo: _algo, fm: _fm, ...cleanMeasure } = measure;
                   return {
