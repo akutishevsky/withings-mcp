@@ -153,7 +153,7 @@ sweep.unref?.();
 
 function createServer(mcpToken: string): McpServer {
   const server = new McpServer(
-    { name: "withings-mcp", version: "2.1.0" },
+    { name: "withings-mcp", version: "2.2.0" },
     { capabilities: { tools: {} } }
   );
   registerAllTools(server, mcpToken);
