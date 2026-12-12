@@ -144,6 +144,22 @@ describe.skipIf(!hasDatabase)("migrations applied to Postgres", () => {
     expect(String(rows[0].column_default)).toContain("0");
   });
 
+  test("stores an OAuth state of any length", async () => {
+    // 012: Google sends more than the 255 characters 001 allowed, which made
+    // /authorize answer 500 for everyone connecting from Gemini.
+    const state = "s".repeat(4000);
+    await db.sql.unsafe(
+      `INSERT INTO oauth_sessions (session_id, state, redirect_uri, expires_at)
+       VALUES ('long-state', $1, 'https://client.example/callback', now())`,
+      [state]
+    );
+
+    const rows = await db.sql.unsafe(
+      `SELECT state FROM oauth_sessions WHERE session_id = 'long-state'`
+    );
+    expect(rows[0].state).toBe(state);
+  });
+
   test("leaves exactly one check_rate_limit function, with the signature the app calls", async () => {
     // 004, 008 and 009 all CREATE OR REPLACE this function. Replacement only
     // happens when the argument list matches exactly — change an argument type

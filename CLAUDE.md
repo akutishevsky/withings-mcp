@@ -76,7 +76,10 @@ supabase/
     ├── 006_mcp_sessions.sql     # Persisted MCP sessions (survive restarts)
     ├── 007_token_rotation_grace.sql # previous_mcp_token grace window
     ├── 008_sliding_window_rate_limit.sql # sliding-window check_rate_limit()
-    └── 009_rate_limit_window_clamp.sql   # clamp stale reset_time from a longer window
+    ├── 009_rate_limit_window_clamp.sql   # clamp stale reset_time from a longer window
+    ├── 010_oauth_browser_binding.sql # browser binding and consent for OAuth sessions
+    ├── 011_registered_client_name.sql # client name for the consent screen
+    └── 012_unbounded_oauth_state.sql # OAuth state of any length (Google sends long ones)
 ```
 
 ### Logging
