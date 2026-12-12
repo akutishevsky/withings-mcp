@@ -56,6 +56,31 @@ export function dateToUnixTimestamp(dateString: string): number {
   return Math.floor(date.getTime() / 1000);
 }
 
+const SECONDS_PER_DAY = 24 * 60 * 60;
+
+/**
+ * Converts a date string in YYYY-MM-DD format to the Unix timestamp of the last
+ * second of that day in UTC, so a range ending on that date includes the day
+ *
+ * @param dateString Date string in YYYY-MM-DD format (e.g., "2025-11-17")
+ * @returns Unix timestamp in seconds since epoch
+ * @throws Error if the date string is invalid or in wrong format
+ */
+export function endDateToUnixTimestamp(dateString: string): number {
+  return dateToUnixTimestamp(dateString) + SECONDS_PER_DAY - 1;
+}
+
+/**
+ * Like endDateToUnixTimestamp(), for endpoints that return at most 24 hours:
+ * the result is never more than 24 hours after the start date
+ */
+export function endDateWithinOneDay(startDate: string, endDate: string): number {
+  return Math.min(
+    endDateToUnixTimestamp(endDate),
+    dateToUnixTimestamp(startDate) + SECONDS_PER_DAY
+  );
+}
+
 /**
  * Converts a Unix timestamp to an ISO 8601 datetime string in UTC
  * @param timestamp Unix timestamp (seconds since epoch)

@@ -23,7 +23,7 @@ export function registerStethoTools(server: McpServer, mcpAccessToken: string) {
           .string()
           .optional()
           .describe(
-            "End date in YYYY-MM-DD format (e.g., '2025-11-30')."
+            "End date in YYYY-MM-DD format (e.g., '2025-11-30'). Includes that whole day, in UTC."
           ),
         offset: z
           .number()

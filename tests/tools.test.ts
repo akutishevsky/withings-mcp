@@ -169,3 +169,30 @@ describe("get_sleep_summary", () => {
     });
   });
 });
+
+describe("enddate", () => {
+  const NOV_17 = 1763337600; // 2025-11-17T00:00:00Z
+  const DAY = 86400;
+
+  test.each(["get_measures", "list_heart_records", "list_stetho_records"])(
+    "%s includes the whole end day",
+    async (tool) => {
+      await harness.call(tool, { startdate: "2025-11-17", enddate: "2025-11-18" });
+
+      const { startdate, enddate } = harness.requests[0].params;
+      expect(Number(startdate)).toBe(NOV_17);
+      expect(Number(enddate)).toBe(NOV_17 + 2 * DAY - 1);
+    }
+  );
+
+  describe.each(["get_sleep", "get_hrv", "get_intraday_activity"])("%s", (tool) => {
+    test.each([
+      ["2025-11-17", NOV_17 + DAY - 1],
+      ["2025-11-18", NOV_17 + DAY],
+      ["2025-11-30", NOV_17 + DAY],
+    ])("covers at most 24h up to %s", async (enddate, expected) => {
+      await harness.call(tool, { startdate: "2025-11-17", enddate });
+      expect(Number(harness.requests[0].params.enddate)).toBe(expected);
+    });
+  });
+});

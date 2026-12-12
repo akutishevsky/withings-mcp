@@ -2,7 +2,11 @@ import { tokenStore } from "../auth/token-store.js";
 import { refreshWithingsToken } from "../auth/oauth.js";
 import { getOAuthConfig } from "../config.js";
 import { createLogger } from "../utils/logger.js";
-import { dateToUnixTimestamp } from "../utils/timestamp.js";
+import {
+  dateToUnixTimestamp,
+  endDateToUnixTimestamp,
+  endDateWithinOneDay,
+} from "../utils/timestamp.js";
 import type {
   ApiParams,
   SleepGetResponse,
@@ -131,7 +135,7 @@ export async function getSleep(
 ): Promise<SleepGetResponse> {
   const params: ApiParams = {
     startdate: dateToUnixTimestamp(startDate),
-    enddate: dateToUnixTimestamp(endDate),
+    enddate: endDateWithinOneDay(startDate, endDate),
   };
 
   if (dataFields) {
@@ -196,7 +200,7 @@ export async function getMeasures(
   }
 
   if (enddate !== undefined) {
-    params.enddate = dateToUnixTimestamp(enddate);
+    params.enddate = endDateToUnixTimestamp(enddate);
   }
 
   if (lastupdate !== undefined) {
@@ -293,7 +297,10 @@ export async function getIntradayActivity(
   }
 
   if (endDate !== undefined) {
-    params.enddate = dateToUnixTimestamp(endDate);
+    params.enddate =
+      startDate === undefined
+        ? endDateToUnixTimestamp(endDate)
+        : endDateWithinOneDay(startDate, endDate);
   }
 
   if (dataFields) {
@@ -333,7 +340,7 @@ export async function listHeartRecords(
   }
 
   if (endDate !== undefined) {
-    params.enddate = dateToUnixTimestamp(endDate);
+    params.enddate = endDateToUnixTimestamp(endDate);
   }
 
   if (offset !== undefined) {
@@ -383,7 +390,7 @@ export async function listStethoRecords(
   }
 
   if (endDate !== undefined) {
-    params.enddate = dateToUnixTimestamp(endDate);
+    params.enddate = endDateToUnixTimestamp(endDate);
   }
 
   if (offset !== undefined) {

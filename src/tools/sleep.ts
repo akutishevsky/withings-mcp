@@ -25,7 +25,7 @@ export function registerSleepTools(server: McpServer, mcpAccessToken: string) {
         enddate: z
           .string()
           .describe(
-            "Sleep period end date in YYYY-MM-DD format (e.g., '2025-11-18'). Maximum 24h range from startdate."
+            "Sleep period end date in YYYY-MM-DD format (e.g., '2025-11-18'). Includes that whole day, in UTC, but at most the first 24h after startdate are returned."
           ),
       }),
       annotations: TOOL_ANNOTATIONS,
@@ -65,7 +65,7 @@ export function registerSleepTools(server: McpServer, mcpAccessToken: string) {
         enddate: z
           .string()
           .describe(
-            "Sleep period end date in YYYY-MM-DD format (e.g., '2025-11-18'). Note: Maximum 24h range from startdate."
+            "Sleep period end date in YYYY-MM-DD format (e.g., '2025-11-18'). Includes that whole day, in UTC, but at most the first 24h after startdate are returned."
           ),
         data_fields: z
           .string()

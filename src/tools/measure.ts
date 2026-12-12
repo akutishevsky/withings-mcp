@@ -53,7 +53,7 @@ export function registerMeasureTools(server: McpServer, mcpAccessToken: string) 
           .string()
           .optional()
           .describe(
-            "End date in YYYY-MM-DD format (e.g., '2025-11-30')."
+            "End date in YYYY-MM-DD format (e.g., '2025-11-30'). Includes that whole day, in UTC."
           ),
         lastupdate: z
           .number()
@@ -297,7 +297,7 @@ export function registerMeasureTools(server: McpServer, mcpAccessToken: string) 
           .string()
           .optional()
           .describe(
-            "End date in YYYY-MM-DD format (e.g., '2025-11-18'). Optional - if not provided, returns most recent data. Note: Maximum 24h range from startdate."
+            "End date in YYYY-MM-DD format (e.g., '2025-11-18'). Optional - if not provided, returns most recent data. Includes that whole day, in UTC, but at most the first 24h after startdate are returned. For one day, use the same date as startdate."
           ),
         data_fields: z
           .string()
