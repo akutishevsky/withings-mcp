@@ -263,3 +263,28 @@ describe("heart tools", () => {
     });
   });
 });
+
+describe("Withings errors", () => {
+  async function failWith(response: unknown): Promise<string> {
+    harness.respondWith(() => response);
+    const result = await harness.call("get_user_devices");
+    expect(result.isError).toBe(true);
+    return result.text;
+  }
+
+  test.each([
+    [100, "Error: Withings API error 100: Authentication failed"],
+    [343, "Error: Withings API error 343: The access token is missing or invalid"],
+    [601, "Error: Withings API error 601: Too many requests"],
+    [2555, "Error: Withings API error 2555: Not allowed to access this data"],
+    [503, "Error: Withings API error 503: The request was rejected"],
+  ])("status %d is reported with its code", async (status, expected) => {
+    expect(await failWith({ status })).toBe(expected);
+  });
+
+  test("passes on the explanation Withings gives", async () => {
+    expect(await failWith({ status: 503, error: "Invalid Params: bad startdate" })).toBe(
+      "Error: Withings API error 503: The request was rejected: Invalid Params: bad startdate"
+    );
+  });
+});

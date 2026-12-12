@@ -7,6 +7,7 @@ import {
   endDateToUnixTimestamp,
   endDateWithinOneDay,
 } from "../utils/timestamp.js";
+import { WithingsApiError } from "./errors.js";
 import type {
   ApiParams,
   SleepGetResponse,
@@ -96,29 +97,11 @@ export async function makeWithingsRequest<T = unknown>(
     body: params.toString(),
   });
 
-  const data = await response.json() as { status: number; body: T };
+  const data = await response.json() as { status: number; body: T; error?: string };
 
   // Check Withings API status
   if (data.status !== 0) {
-    const errorMessages: Record<number, string> = {
-      100: "The hash is missing, invalid, or does not match the provided email",
-      247: "The userid is either absent or invalid",
-      250: "The provided userid and/or Oauth credentials do not match",
-      286: "No such subscription was found",
-      293: "The callback URL is either absent or incorrect",
-      294: "No such subscription could be deleted",
-      304: "The comment is either invalid or larger than 255 characters",
-      305: "Too many notifications are already set",
-      328: "The user is deactivated",
-      342: "The signature (using Oauth) is invalid",
-      343: "Wrong Notification Callback Url doesn't exist",
-      601: "Too Many Requests",
-      2554: "Unknown action",
-      2555: "An unknown error occurred",
-    };
-
-    const errorMsg = errorMessages[data.status] || `Withings API error: ${data.status}`;
-    throw new Error(errorMsg);
+    throw new WithingsApiError(data.status, data.error);
   }
 
   return data.body;
