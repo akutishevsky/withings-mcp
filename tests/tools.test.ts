@@ -130,3 +130,32 @@ describe("get_measures", () => {
     }
   });
 });
+
+describe("get_sleep_summary", () => {
+  test("returns night_events as local times", async () => {
+    harness.respondWith(() =>
+      ok({
+        series: [
+          {
+            timezone: "Europe/Paris",
+            startdate: 1758000000,
+            data: { sleep_score: 80, night_events: { "4": [4860, 11640] } },
+          },
+        ],
+      })
+    );
+
+    const { data } = await harness.call("get_sleep_summary", RANGE);
+
+    expect(data.series[0]).toEqual({
+      timezone: "Europe/Paris",
+      startdate: "2025-09-16 07:20:00 Europe/Paris",
+      data: {
+        sleep_score: 80,
+        night_events: {
+          "4": ["2025-09-16 08:41:00 Europe/Paris", "2025-09-16 11:55:00 Europe/Paris"],
+        },
+      },
+    });
+  });
+});

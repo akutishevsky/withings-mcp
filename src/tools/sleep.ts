@@ -136,7 +136,7 @@ export function registerSleepTools(server: McpServer, mcpAccessToken: string) {
               "**Body Temperature**: 'core_body_temperature_avg', 'core_body_temperature_min', 'core_body_temperature_max' (celsius), 'core_body_temperature_status' ('unknown', 'usual' or 'elevated').\n" +
               "**Snoring**: 'snoring' (total seconds), 'snoringepisodecount' (episodes ≥1min).\n" +
               "**Movement**: 'mvt_score_avg' (0-255, Sleep Analyzer EU/Sleep Rx US only), 'mvt_active_duration' (seconds).\n" +
-              "**Score & Events**: 'sleep_score', 'night_events' (dictionary of event types with timestamps: 1=got in bed, 2=fell asleep, 3=woke up, 4=got out of bed, 5=manual asleep period, 6=manual awake period).\n" +
+              "**Score & Events**: 'sleep_score', 'night_events' (dictionary of event type to the times it happened: 1=got in bed, 2=fell asleep, 3=woke up, 4=got out of bed, 5=manual asleep period, 6=manual awake period).\n" +
               "Name every field you need: fields that are not listed may be missing from the response."
           ),
       }),
@@ -154,15 +154,16 @@ export function registerSleepTools(server: McpServer, mcpAccessToken: string) {
             args.data_fields
           );
 
-          // Add readable datetime fields for timestamps
-          const processedData = addReadableTimestamps(sleepData);
-
-          // Process each sleep summary for night_events timestamps
-          if (processedData?.series) {
-            processedData.series = processedData.series.map(
+          // night_events are offsets from the numeric startdate, so resolve them
+          // before addReadableTimestamps() turns startdate into a string
+          if (sleepData?.series) {
+            sleepData.series = sleepData.series.map(
               (sleepSummary: SleepSummary) => addReadableNightEvents(sleepSummary)
             );
           }
+
+          // Add readable datetime fields for timestamps
+          const processedData = addReadableTimestamps(sleepData);
 
           return toolResponse(processedData);
         },

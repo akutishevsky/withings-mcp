@@ -32,7 +32,11 @@ export interface SleepSummary {
   enddate: number;
   date: string;
   timezone: string;
-  night_events?: Record<string, number[]>;
+  data?: {
+    /** Offsets in seconds, not timestamps. See addReadableNightEvents(). */
+    night_events?: Record<string, number[]> | string;
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
 }
 

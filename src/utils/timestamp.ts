@@ -169,40 +169,65 @@ export function addReadableTimestamps(obj: any): any {
 }
 
 /**
- * Special handling for night_events field in sleep data which contains
- * a dictionary where keys are event types and values are timestamp arrays.
- * Replaces timestamp values with localized datetime strings.
+ * Converts the night_events of a raw sleep summary into datetime strings.
  *
- * @param sleepData The sleep summary object containing night_events
- * @returns Processed object with night_events timestamps converted to datetime strings
+ * Withings nests night_events under `data` and encodes it as a dictionary of
+ * event type to an array of offsets in seconds. Within one array the first
+ * offset counts from the summary's startdate and each later one counts from the
+ * previous event of the same type, so `"4": [4860, 11640]` means startdate+4860
+ * and startdate+16500. The dictionary may also arrive as a JSON string.
+ *
+ * Must run BEFORE addReadableTimestamps(), which replaces the numeric startdate
+ * that the offsets are counted from.
+ *
+ * @param summary One raw item of a sleep summary `series`
+ * @returns The summary with readable night_events, or the input unchanged if
+ *   there is nothing that can be converted
  */
 // deno-lint-ignore no-explicit-any
-export function addReadableNightEvents(sleepData: any): any {
-  if (!sleepData || !sleepData.night_events) {
-    return sleepData;
+export function addReadableNightEvents(summary: any): any {
+  const start = summary?.startdate;
+  const events = parseNightEvents(summary?.data?.night_events);
+  if (typeof start !== "number" || !events) {
+    return summary;
   }
 
-  // Check if timezone is available in sleep data
   const timezone =
-    typeof sleepData.timezone === "string" && sleepData.timezone.length > 0
-      ? sleepData.timezone
+    typeof summary.timezone === "string" && summary.timezone.length > 0
+      ? summary.timezone
       : undefined;
 
-  // deno-lint-ignore no-explicit-any
-  const processedNightEvents: any = {};
+  const readable: Record<string, unknown> = {};
+  for (const [eventType, offsets] of Object.entries(events)) {
+    // Leave anything unexpected as it came rather than inventing a time for it
+    if (!Array.isArray(offsets) || !offsets.every((o) => typeof o === "number")) {
+      readable[eventType] = offsets;
+      continue;
+    }
 
-  for (const [eventType, timestamps] of Object.entries(
-    sleepData.night_events
-  )) {
-    if (Array.isArray(timestamps)) {
-      processedNightEvents[eventType] = timestamps.map((ts: number) =>
-        timezone ? formatTimestampWithTimezone(ts, timezone) : formatTimestamp(ts)
-      );
+    let time = start;
+    readable[eventType] = offsets.map((offset: number) => {
+      time += offset;
+      return timezone
+        ? formatTimestampWithTimezone(time, timezone)
+        : formatTimestamp(time);
+    });
+  }
+
+  return { ...summary, data: { ...summary.data, night_events: readable } };
+}
+
+function parseNightEvents(value: unknown): Record<string, unknown> | undefined {
+  let parsed = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return undefined;
     }
   }
 
-  return {
-    ...sleepData,
-    night_events: processedNightEvents,
-  };
+  return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : undefined;
 }
