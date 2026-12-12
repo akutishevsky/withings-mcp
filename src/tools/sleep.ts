@@ -71,7 +71,7 @@ export function registerSleepTools(server: McpServer, mcpAccessToken: string) {
           .string()
           .optional()
           .describe(
-            "Comma-separated list of data fields to return. Available fields: 'hr' (heart rate bpm), 'rr' (respiration rate breaths/min), 'snoring' (total snoring seconds), 'sdnn_1' (HRV standard deviation ms), 'rmssd' (HRV root mean square ms), 'hrv_quality' (HRV quality score), 'mvt_score' (movement intensity 0-255, Sleep Analyzer only), 'chest_movement_rate' (events/min), 'withings_index' (breathing events/hour for Sleep Rx), 'breathing_sounds' (breathing sounds tracked in seconds). If not specified, all available fields are returned."
+            "Comma-separated list of data fields to return. Available fields: 'hr' (heart rate bpm), 'rr' (respiration rate breaths/min), 'snoring' (total snoring seconds), 'sdnn_1' (HRV standard deviation ms), 'rmssd' (HRV root mean square ms), 'hrv_quality' (HRV quality score), 'mvt_score' (movement intensity 0-255, Sleep Analyzer only), 'chest_movement_rate' (events/min), 'withings_index' (breathing events/hour for Sleep Rx), 'breathing_sounds' (breathing sounds tracked in seconds). Name every field you need: 'hr', 'rr', 'chest_movement_rate' and 'breathing_sounds' may be missing unless requested."
           ),
       }),
       annotations: TOOL_ANNOTATIONS,
@@ -133,10 +133,11 @@ export function registerSleepTools(server: McpServer, mcpAccessToken: string) {
               "**Sleep Quality**: 'sleep_efficiency' (ratio of sleep time/time in bed), 'sleep_latency' (seconds to fall asleep), 'wakeup_latency' (seconds in bed after waking), 'wakeupduration' (seconds awake), 'wakeupcount' (times woke up), 'waso' (wake after sleep onset seconds), 'nb_rem_episodes' (REM phase count), 'out_of_bed_count'.\n" +
               "**Heart & Respiration**: 'hr_average', 'hr_min', 'hr_max' (heart rate bpm), 'rr_average', 'rr_min', 'rr_max' (respiration breaths/min), 'rmssd_start_avg', 'rmssd_end_avg' (HRV ms).\n" +
               "**Breathing & Apnea**: 'breathing_disturbances_intensity', 'breathing_quality_assessment' (wellness metrics for all Sleep devices), 'apnea_hypopnea_index' (medical AHI for EU/AU devices with apnea detection), 'withings_index' (breathing events/hour for Sleep Rx: 0-15=No/Mild, 15-30=Moderate, >30=Severe, requires 5h sleep), 'breathing_sounds' (seconds tracked), 'breathing_sounds_episode_count', 'chest_movement_rate_average', 'chest_movement_rate_min', 'chest_movement_rate_max', 'chest_movement_rate_wellness_average', 'chest_movement_rate_wellness_min', 'chest_movement_rate_wellness_max'.\n" +
+              "**Body Temperature**: 'core_body_temperature_avg', 'core_body_temperature_min', 'core_body_temperature_max' (celsius), 'core_body_temperature_status' ('unknown', 'usual' or 'elevated').\n" +
               "**Snoring**: 'snoring' (total seconds), 'snoringepisodecount' (episodes ≥1min).\n" +
               "**Movement**: 'mvt_score_avg' (0-255, Sleep Analyzer EU/Sleep Rx US only), 'mvt_active_duration' (seconds).\n" +
               "**Score & Events**: 'sleep_score', 'night_events' (dictionary of event types with timestamps: 1=got in bed, 2=fell asleep, 3=woke up, 4=got out of bed, 5=manual asleep period, 6=manual awake period).\n" +
-              "If not specified, all available fields are returned."
+              "Name every field you need: fields that are not listed may be missing from the response."
           ),
       }),
       annotations: TOOL_ANNOTATIONS,
