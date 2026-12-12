@@ -405,3 +405,28 @@ describe("Withings errors", () => {
     expect(text).toContain("disconnect this server and connect it again");
   });
 });
+
+describe("a date that does not exist", () => {
+  const tools = [
+    "get_sleep",
+    "get_hrv",
+    "get_measures",
+    "get_intraday_activity",
+    "list_heart_records",
+    "list_stetho_records",
+  ];
+
+  test.each(tools)("%s refuses it instead of using another month", async (name) => {
+    const ranges = [
+      { startdate: "2025-02-01", enddate: "2025-02-30" },
+      { startdate: "2025-02-30", enddate: "2025-03-01" },
+    ];
+
+    for (const range of ranges) {
+      const result = await harness.call(name, range);
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("2025-02-30 does not exist");
+    }
+    expect(harness.requests).toHaveLength(0);
+  });
+});

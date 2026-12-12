@@ -47,9 +47,10 @@ export function dateToUnixTimestamp(dateString: string): number {
   // Create UTC date at midnight (00:00:00)
   const date = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
 
-  // Check if the date is valid
-  if (isNaN(date.getTime())) {
-    throw new Error(`Invalid date: ${dateString}`);
+  // Date.UTC() turns a day the month does not have into one in the next month
+  // (2025-02-30 becomes 2025-03-02), so check that the date is still the same
+  if (!date.toISOString().startsWith(dateString)) {
+    throw new Error(`Invalid date: ${dateString} does not exist.`);
   }
 
   // Return Unix timestamp in seconds
