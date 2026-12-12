@@ -63,6 +63,37 @@ function forgetSession(sessionId: string, session: Session): void {
   if (sessions.get(sessionId) === session) sessions.delete(sessionId);
 }
 
+// When each recently ended session was ended. A request may have read the
+// stored row just before it was deleted, and would otherwise use it to rebuild
+// the session the client ended. The sweep drops entries once no such read can
+// still be under way.
+const ended = new Map<string, number>();
+
+/**
+ * End a session for good, on an explicit DELETE.
+ *
+ * The SDK waits for this before it answers, so once the client hears back no
+ * later request can find the stored row. If the delete failed the row is still
+ * there, and only `ended` keeps this process from using it.
+ *
+ * `ended` is per process: another replica that has the session in memory goes
+ * on serving it, to the same bearer, until it is evicted there.
+ */
+async function endSession(sessionId: string, session?: Session): Promise<void> {
+  ended.set(sessionId, Date.now());
+  if (session) forgetSession(sessionId, session);
+
+  try {
+    await sessionStore.delete(sessionId);
+  } catch (err) {
+    logger.warn("Failed to delete MCP session", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  logger.info("MCP session closed");
+}
+
 /**
  * Tear down a session whose in-memory token binding has been superseded, so it
  * can be rebuilt under the live bearer.
@@ -114,6 +145,9 @@ const sweep = setInterval(() => {
       logger.info("Evicted idle MCP session from memory");
     }
   }
+  for (const [id, endedAt] of ended) {
+    if (endedAt < cutoff) ended.delete(id);
+  }
 }, SWEEP_INTERVAL_MS);
 sweep.unref?.();
 
@@ -156,15 +190,7 @@ async function rehydrateSession(
 
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: () => sessionId,
-    onsessionclosed: () => {
-      if (session) forgetSession(sessionId, session);
-      void sessionStore.delete(sessionId).catch((err) => {
-        logger.warn("Failed to delete MCP session", {
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
-      logger.info("MCP session closed");
-    },
+    onsessionclosed: () => endSession(sessionId, session),
   });
 
   transport.onclose = () => {
@@ -260,7 +286,7 @@ async function resolveSession(
   // closed is deliberate for an authorization decision: there must be no
   // "store unreachable, trust the Map" branch.
   const stored = await sessionStore.get(sessionId);
-  if (!stored) return "not_found";
+  if (!stored || ended.has(sessionId)) return "not_found";
   if (stored.mcpToken !== mcpToken) return "not_owner";
 
   // Re-read the Map. `cached` is a snapshot from BEFORE the store round-trip,
@@ -413,15 +439,7 @@ export const handleMcp = async (c: AppContext) => {
       }
       logger.info("MCP session established");
     },
-    onsessionclosed: (id) => {
-      if (established) forgetSession(id, established);
-      void sessionStore.delete(id).catch((err) => {
-        logger.warn("Failed to delete MCP session", {
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
-      logger.info("MCP session closed");
-    },
+    onsessionclosed: (id) => endSession(id, established),
   });
 
   // Belt-and-suspenders: onsessionclosed only fires on explicit DELETE.

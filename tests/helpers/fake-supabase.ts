@@ -6,6 +6,7 @@
  *   .from(t).select(c).eq(c,v).gt(c,v).single()
  *   .from(t).insert(p) / .upsert(p, { onConflict }) / .update(p).eq(...) / .delete().eq(...)
  *   .update(p).eq(...).select(c)          <- rotateToken's race detection
+ *   .delete().eq(...).abortSignal(s)      <- accepted, never aborts
  *   .rpc(fn, params).single()
  *
  * Wire it in with Bun's module mocking:
@@ -53,6 +54,7 @@ export function makeFakeSupabase(handlers: Record<string, Handler>) {
     eq(column: string, value: unknown): Chain;
     gt(column: string, value: unknown): Chain;
     single(): Chain;
+    abortSignal(signal: AbortSignal): Chain;
   };
 
   function builder(op: Operation): Chain {
@@ -86,6 +88,9 @@ export function makeFakeSupabase(handlers: Record<string, Handler>) {
       },
       single() {
         op.single = true;
+        return chain;
+      },
+      abortSignal(_signal: AbortSignal) {
         return chain;
       },
     }) as Chain;

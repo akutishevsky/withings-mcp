@@ -26,7 +26,7 @@
  * `createApp()`, so these fail on `handleMcp`'s logic and nothing else.
  */
 
-import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
+import { describe, test, expect, beforeEach, mock } from "bun:test";
 import { Hono } from "hono";
 import { makeFakeSupabase } from "./helpers/fake-supabase.js";
 import type { AppEnv } from "../src/types/hono.js";
@@ -538,6 +538,107 @@ describe("MCP session ownership", () => {
     expect(filterValue(deletes[0] as FakeOperation, "session_id")).toBe(sid);
   });
 
+  describe("ending a session", () => {
+    /**
+     * Hold back the store's answer to the next operation of a kind until the
+     * returned function is called. A read still sees the row as it was when it
+     * was sent.
+     */
+    function holdNextAnswer(action: "select" | "delete"): () => void {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const from = fake.client.from;
+
+      fake.client.from = (table: string) => {
+        const operations = from(table);
+        if (table !== "mcp_sessions") return operations;
+
+        const hold = () => {
+          fake.client.from = from;
+          const chain = operations[action]();
+          const answer = chain.then(async (result) => {
+            await held;
+            return result;
+          });
+          const heldChain = Object.assign(answer, {
+            select: () => heldChain,
+            eq: (column: string, value: unknown) => {
+              chain.eq(column, value);
+              return heldChain;
+            },
+            gt: () => heldChain,
+            single: () => heldChain,
+            abortSignal: () => heldChain,
+          }) as typeof chain;
+          return heldChain;
+        };
+        return { ...operations, [action]: hold };
+      };
+
+      return release;
+    }
+
+    const list = (sid: string, token = T1) =>
+      app.fetch(postRequest(toolsListRequest(2), token, sid));
+
+    test("answers the client only once the store has", async () => {
+      const sid = await handshake(T1);
+      const release = holdNextAnswer("delete");
+
+      let answered = false;
+      const ending = Promise.resolve(app.fetch(deleteRequest(T1, sid))).finally(
+        () => (answered = true)
+      );
+      await Bun.sleep(5);
+      expect(answered).toBe(false);
+
+      release();
+      expect((await ending).status).toBe(200);
+      expect(mcpSessions.has(sid)).toBe(false);
+    });
+
+    test("refuses a request that read the row before it was deleted", async () => {
+      // Not seen by this process yet, so the request has to read the row
+      const sid = crypto.randomUUID();
+      mcpSessions.set(sid, { session_id: sid, mcp_token: T1 });
+
+      const release = holdNextAnswer("select");
+      const racing = list(sid);
+      await Bun.sleep(5);
+
+      // The client ends the session meanwhile
+      expect((await app.fetch(deleteRequest(T1, sid))).status).toBe(200);
+
+      release();
+      expect((await racing).status).toBe(404);
+      expect((await list(sid)).status).toBe(404);
+    });
+
+    test("a failed delete still ends the session in this process", async () => {
+      const sid = await handshake(T1);
+      const row = mcpSessions.get(sid);
+      sessionsHandlerOverride = (op) =>
+        op.action === "delete"
+          ? { data: null, error: { message: "down" } }
+          : { data: row, error: null };
+
+      expect((await app.fetch(deleteRequest(T1, sid))).status).toBe(200);
+      expect((await list(sid)).status).toBe(404);
+    });
+
+    test("a rebuilt session ends the same way", async () => {
+      const sid = await handshake(T1);
+      rotateStoredSession(sid, T2);
+      await (await list(sid, T2)).text();
+      const row = { ...mcpSessions.get(sid) };
+
+      expect((await app.fetch(deleteRequest(T2, sid))).status).toBe(200);
+      // As if a read had been answered late
+      mcpSessions.set(sid, row);
+      expect((await list(sid, T2)).status).toBe(404);
+    });
+  });
+
   test("a request in flight on the superseded transport still completes", async () => {
     // The rebuild used to tear the old transport down synchronously, which the
     // SDK implements as cleanup() over every open stream. A tools/call already
@@ -601,7 +702,7 @@ describe("MCP session ownership", () => {
   });
 
   describe("a session this process has never seen (after a restart)", () => {
-    const COLD = "session-from-a-previous-process";
+    let COLD: string;
 
     function getRequest(token: string, sessionId: string): Request {
       return new Request(MCP_URL, {
@@ -614,13 +715,9 @@ describe("MCP session ownership", () => {
     }
 
     beforeEach(() => {
+      // The session Map outlives a test, so each one needs its own session
+      COLD = crypto.randomUUID();
       mcpSessions.set(COLD, { session_id: COLD, mcp_token: T1 });
-    });
-
-    afterEach(async () => {
-      // The session Map outlives a test, so end the session for the next one
-      mcpSessions.set(COLD, { session_id: COLD, mcp_token: T1 });
-      await app.fetch(deleteRequest(T1, COLD));
     });
 
     test("serves every request, not only the first, from one store read", async () => {

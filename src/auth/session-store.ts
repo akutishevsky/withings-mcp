@@ -16,6 +16,7 @@ interface McpSessionRow {
 }
 
 const TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const DELETE_TIMEOUT_MS = 10_000;
 
 class SessionStore {
   async init(): Promise<void> {
@@ -90,13 +91,15 @@ class SessionStore {
     }
   }
 
+  // The client waits for this when it ends a session, so it must not hang
   async delete(sessionId: string): Promise<void> {
     const supabase = getSupabaseClient();
 
     const { error } = await supabase
       .from("mcp_sessions")
       .delete()
-      .eq("session_id", sessionId);
+      .eq("session_id", sessionId)
+      .abortSignal(AbortSignal.timeout(DELETE_TIMEOUT_MS));
 
     if (error) {
       throw new Error(`Failed to delete MCP session: ${error.message}`);
