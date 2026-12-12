@@ -158,6 +158,14 @@ describe("get_measures", () => {
 });
 
 describe("get_sleep_summary", () => {
+  test("passes the pagination offset on, and only when given", async () => {
+    await harness.call("get_sleep_summary", { ...RANGE, offset: 300, data_fields: "hr_min" });
+    await harness.call("get_sleep_summary", RANGE);
+
+    expect(harness.requests[0].params).toMatchObject({ offset: "300", data_fields: "hr_min" });
+    expect(harness.requests[1].params).not.toHaveProperty("offset");
+  });
+
   test("returns night_events as local times", async () => {
     harness.respondWith(() =>
       ok({

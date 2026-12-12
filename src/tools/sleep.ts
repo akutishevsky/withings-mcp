@@ -127,6 +127,12 @@ export function registerSleepTools(server: McpServer, mcpAccessToken: string) {
           .describe(
             "Unix timestamp (seconds since epoch) for requesting data updated or created after this date. Use this instead of date range for synchronization. IMPORTANT: Convert dates carefully."
           ),
+        offset: z
+          .number()
+          .optional()
+          .describe(
+            "Pagination offset. Use value from previous response when more=true"
+          ),
         data_fields: z
           .string()
           .optional()
@@ -154,6 +160,7 @@ export function registerSleepTools(server: McpServer, mcpAccessToken: string) {
             args.startdateymd,
             args.enddateymd,
             args.lastupdate,
+            args.offset,
             args.data_fields
           );
 

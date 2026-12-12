@@ -153,6 +153,7 @@ export async function getSleepSummary(
   startDateYmd?: string,
   endDateYmd?: string,
   lastUpdate?: number,
+  offset?: number,
   dataFields?: string
 ): Promise<SleepSummaryResponse> {
   const params: ApiParams = {};
@@ -164,6 +165,10 @@ export async function getSleepSummary(
     params.enddateymd = endDateYmd;
   } else {
     throw new Error("Either lastupdate or both startdateymd and enddateymd are required");
+  }
+
+  if (offset !== undefined) {
+    params.offset = offset;
   }
 
   if (dataFields) {
