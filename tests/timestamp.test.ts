@@ -277,16 +277,15 @@ describe("addReadableTimestamps", () => {
     expect(out[1].date).toBe("2024-01-15T11:30:00.000Z");
   });
 
-  // Timezone is resolved per-object, not inherited down the tree.
-  test("a nested object does NOT inherit the parent's timezone", () => {
+  test("a nested object inherits the nearest parent's timezone", () => {
     const out = addReadableTimestamps({
       timezone: "Europe/Paris",
-      startdate: WINTER_TS,
-      child: { startdate: WINTER_TS },
+      groups: [{ date: WINTER_TS }],
+      other: { timezone: "UTC", child: { date: WINTER_TS } },
     });
 
-    expect(out.startdate).toBe("2024-01-15 12:30:00 Europe/Paris");
-    expect(out.child.startdate).toBe("2024-01-15T11:30:00.000Z");
+    expect(out.groups[0].date).toBe("2024-01-15 12:30:00 Europe/Paris");
+    expect(out.other.child.date).toBe("2024-01-15 11:30:00 UTC");
   });
 
   test("returns null, undefined and primitives unchanged", () => {

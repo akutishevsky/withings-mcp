@@ -109,25 +109,27 @@ export function formatTimestampWithTimezone(
 
 /**
  * Recursively processes an object and converts Unix timestamp fields to
- * human-readable datetime strings. If a timezone field is present in the
- * same object, timestamps are converted to that timezone. Otherwise, UTC is used.
+ * human-readable datetime strings. Timestamps are converted to the timezone of
+ * the same object, or else of the nearest parent that has one (get_measures
+ * puts it on the body, above the measure groups). Otherwise, UTC is used.
  *
  * For each timestamp field (e.g., "startdate"), the Unix timestamp is replaced
  * with a localized datetime string (e.g., "2024-01-15 11:30:00 Europe/Paris")
  * or UTC ISO 8601 string if no timezone is available.
  *
  * @param obj The object to process (can be nested)
+ * @param parentTimezone Timezone to use when the object has none of its own
  * @returns The processed object with timestamps replaced by readable datetime strings
  */
 // deno-lint-ignore no-explicit-any
-export function addReadableTimestamps(obj: any): any {
+export function addReadableTimestamps(obj: any, parentTimezone?: string): any {
   if (obj === null || obj === undefined) {
     return obj;
   }
 
   // Handle arrays
   if (Array.isArray(obj)) {
-    return obj.map((item) => addReadableTimestamps(item));
+    return obj.map((item) => addReadableTimestamps(item, parentTimezone));
   }
 
   // Handle objects
@@ -136,7 +138,7 @@ export function addReadableTimestamps(obj: any): any {
     const processed: any = {};
 
     // First pass: collect timezone if present
-    let timezone: string | undefined;
+    let timezone = parentTimezone;
     if (typeof obj.timezone === "string" && obj.timezone.length > 0) {
       timezone = obj.timezone;
     }
@@ -157,7 +159,7 @@ export function addReadableTimestamps(obj: any): any {
         }
       } else {
         // Recursively process nested objects/arrays
-        processed[key] = addReadableTimestamps(value);
+        processed[key] = addReadableTimestamps(value, timezone);
       }
     }
 

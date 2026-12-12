@@ -123,6 +123,16 @@ describe("get_measures", () => {
     expect(await measure({ type: 139, value: 1 })).not.toHaveProperty("value_description");
   });
 
+  test("dates a reading in the timezone of the response", async () => {
+    harness.respondWith(() =>
+      ok({ timezone: "Europe/Paris", measuregrps: [{ date: 1705359600, measures: [] }] })
+    );
+
+    const { data } = await harness.call("get_measures");
+    // 23:00 UTC on the 15th is already the 16th in Paris
+    expect(data.measuregrps[0].date).toMatch(/^2024-01-16 .* Europe\/Paris$/);
+  });
+
   test("advertises every known measure type to the client", () => {
     const text = harness.paramDescription("get_measures", "meastypes");
     for (const [id, label] of Object.entries(MEASURE_TYPE_MAP)) {
