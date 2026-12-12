@@ -235,3 +235,23 @@ describe("get_user_goals", () => {
     }
   );
 });
+
+describe("heart tools", () => {
+  test("list_heart_records explains the detailed AFib codes", () => {
+    expect(harness.description("list_heart_records")).toContain(
+      "9=negative with normal heart rate"
+    );
+  });
+
+  test("get_heart_signal returns a readable heart rate date and intact samples", async () => {
+    harness.respondWith(() =>
+      ok({ signal: [1, -2, 3], heart_rate: { value: 60, date: 1758000000 } })
+    );
+
+    const { data } = await harness.call("get_heart_signal", { signalid: "5" });
+    expect(data).toEqual({
+      signal: [1, -2, 3],
+      heart_rate: { value: 60, date: "2025-09-16T05:20:00.000Z" },
+    });
+  });
+});

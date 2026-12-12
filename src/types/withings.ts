@@ -149,10 +149,10 @@ export interface GoalsResponse {
 // --- Heart ---
 
 export interface HeartRecord {
-  signalid: number;
   timestamp: number;
-  ecg?: object;
-  bloodpressure?: object;
+  ecg?: { signalid: number; afib: number; afib_details?: number };
+  bloodpressure?: { diastole: number; systole: number };
+  stetho?: { signalid: number; vhd: number };
   [key: string]: unknown;
 }
 
@@ -167,6 +167,7 @@ export interface HeartSignalResponse {
   signal: number[];
   sampling_frequency: number;
   wearposition: number;
+  heart_rate?: { grpid: number; value: number; date: number; is_deleted: boolean };
   [key: string]: unknown;
 }
 
