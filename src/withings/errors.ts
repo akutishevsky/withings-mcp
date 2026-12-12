@@ -63,3 +63,26 @@ export class WithingsApiError extends Error {
     return "withings_api_error";
   }
 }
+
+export class TokenRefreshError extends Error {
+  /** @param cause What made the refresh fail, often a WithingsApiError */
+  constructor(cause: unknown) {
+    super(
+      `Could not refresh the Withings access token (${cause instanceof Error ? cause.message : cause}). ` +
+        "If this keeps happening, disconnect this server and connect it again to sign in to Withings.",
+      { cause }
+    );
+    this.name = "TokenRefreshError";
+  }
+
+  /**
+   * Withings refuses a dead refresh token with a general status such as 503, so
+   * any refusal counts as lost access unless it is clearly temporary
+   */
+  get category(): string {
+    const category = this.cause instanceof WithingsApiError ? this.cause.category : "";
+    return ["rate_limited", "network_error"].includes(category)
+      ? category
+      : "auth_expired";
+  }
+}

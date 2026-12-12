@@ -12,7 +12,7 @@ import {
   calculateDateRangeDays,
   categorizeError,
 } from "../src/utils/logger.js";
-import { WithingsApiError } from "../src/withings/errors.js";
+import { TokenRefreshError, WithingsApiError } from "../src/withings/errors.js";
 
 type Spy = ReturnType<typeof spyOn>;
 
@@ -481,11 +481,13 @@ describe("categorizeError", () => {
     expect(categorizeError(new WithingsApiError(status, "token"))).toBe(expected);
   });
 
-  test("looks through a wrapper to the Withings error that caused it", () => {
-    const error = new Error("Could not refresh the access token", {
-      cause: new WithingsApiError(601),
-    });
-    expect(categorizeError(error)).toBe("rate_limited");
+  test.each([
+    [new WithingsApiError(503), "auth_expired"],
+    [new WithingsApiError(601), "rate_limited"],
+    [new WithingsApiError(522), "network_error"],
+    [new Error("connection reset"), "auth_expired"],
+  ])("categorises a token refresh that failed with %p as %s", (cause, expected) => {
+    expect(categorizeError(new TokenRefreshError(cause))).toBe(expected);
   });
 
   // The checks run in a fixed order, so an earlier pattern wins even when a

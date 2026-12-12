@@ -338,6 +338,64 @@ describe("Withings errors", () => {
     expect(harness.requests.map((r) => r.accessToken)).toEqual(["access-1", "access-2"]);
   });
 
+  const accessTokens = () => harness.requests.map((r) => r.accessToken);
+  const expiresSoon = () => harness.setTokens({ expiresAt: Date.now() + 60_000 });
+
+  // Like Withings, refuse a refresh token that was already used
+  function singleUseRefresh() {
+    let used = false;
+    harness.respondWith(({ url, accessToken }) => {
+      if (!isRefresh(url)) {
+        return accessToken === "access-2" ? ok({ devices: [] }) : { status: 401 };
+      }
+      const response = used ? { status: 503 } : newTokens;
+      used = true;
+      return response;
+    });
+  }
+
+  test("saves the new tokens for later calls", async () => {
+    singleUseRefresh();
+
+    await harness.call("get_user_devices");
+    await harness.call("get_user_devices");
+
+    expect(accessTokens()).toEqual(["access-1", null, "access-2", "access-2"]);
+  });
+
+  test("refreshes before the request when the token is about to expire", async () => {
+    expiresSoon();
+    singleUseRefresh();
+
+    await harness.call("get_user_devices");
+
+    expect(accessTokens()).toEqual([null, "access-2"]);
+  });
+
+  test("does not refresh twice when a token fresh from a refresh is rejected", async () => {
+    expiresSoon();
+    harness.respondWith(({ url }) => (isRefresh(url) ? newTokens : { status: 401 }));
+
+    await harness.call("get_user_devices");
+
+    expect(harness.requests).toHaveLength(2);
+  });
+
+  test.each([
+    ["rejected", () => {}],
+    ["about to expire", expiresSoon],
+  ])("parallel calls share one refresh when the token is %s", async (_name, arrange) => {
+    arrange();
+    singleUseRefresh();
+
+    const results = await Promise.all(
+      [1, 2, 3].map(() => harness.call("get_user_devices"))
+    );
+
+    expect(results.map((r) => r.isError)).toEqual([false, false, false]);
+    expect(harness.requests.filter((r) => isRefresh(r.url))).toHaveLength(1);
+  });
+
   test("tells the user to reconnect when the refresh is refused", async () => {
     harness.respondWith(() => ({ status: 401 }));
 

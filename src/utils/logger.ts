@@ -14,7 +14,7 @@
  * - debug: Detailed diagnostic information (disabled in production)
  */
 
-import { WithingsApiError } from "../withings/errors.js";
+import { TokenRefreshError, WithingsApiError } from "../withings/errors.js";
 
 const redactedFields = [
   // Authentication
@@ -211,10 +211,8 @@ export function categorizeError(error: unknown): string {
 
   // Withings errors know their category from the status code, which is more
   // reliable than matching words in their text
-  for (const candidate of [error, error.cause]) {
-    if (candidate instanceof WithingsApiError) {
-      return candidate.category;
-    }
+  if (error instanceof WithingsApiError || error instanceof TokenRefreshError) {
+    return error.category;
   }
 
   const message = error.message.toLowerCase();

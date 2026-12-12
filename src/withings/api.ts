@@ -7,7 +7,7 @@ import {
   endDateToUnixTimestamp,
   endDateWithinOneDay,
 } from "../utils/timestamp.js";
-import { WithingsApiError } from "./errors.js";
+import { TokenRefreshError, WithingsApiError } from "./errors.js";
 import type {
   ApiParams,
   SleepGetResponse,
@@ -30,14 +30,45 @@ const WITHINGS_API_BASE = "https://wbsapi.withings.net";
 // Refresh tokens if they expire within this buffer (5 minutes)
 const EXPIRY_BUFFER_MS = 5 * 60 * 1000;
 
+// Refreshes in progress, by MCP token
+const refreshes = new Map<string, Promise<TokenData>>();
+
 /**
- * Exchange the Withings refresh token for new tokens and store them
+ * Get new tokens to replace `held`, which has expired or was rejected.
+ *
+ * Tool calls often run in parallel and all notice at once, but Withings can
+ * refuse a refresh token that was just used. So they share one refresh, and a
+ * call that arrives after it has finished gets the tokens it stored.
  */
-async function refreshTokens(mcpToken: string, current: TokenData): Promise<TokenData> {
+function refreshTokens(mcpToken: string, held: TokenData): Promise<TokenData> {
+  const running = refreshes.get(mcpToken);
+  if (running) {
+    return running;
+  }
+
+  const refresh = replaceStoredTokens(mcpToken, held).finally(() =>
+    refreshes.delete(mcpToken)
+  );
+  refreshes.set(mcpToken, refresh);
+  return refresh;
+}
+
+async function replaceStoredTokens(
+  mcpToken: string,
+  held: TokenData
+): Promise<TokenData> {
+  const stored = await tokenStore.getTokens(mcpToken);
+  if (!stored) {
+    throw new Error("Invalid or expired token");
+  }
+  if (stored.withingsAccessToken !== held.withingsAccessToken) {
+    return stored;
+  }
+
   try {
     const now = Date.now();
     const refreshed = await refreshWithingsToken(
-      current.withingsRefreshToken,
+      stored.withingsRefreshToken,
       getOAuthConfig()
     );
 
@@ -49,34 +80,11 @@ async function refreshTokens(mcpToken: string, current: TokenData): Promise<Toke
     await tokenStore.updateTokens(mcpToken, updates);
 
     logger.info("Token refresh successful");
-    return { ...current, ...updates };
+    return { ...stored, ...updates };
   } catch (error) {
     logger.error("Token refresh failed", { error: String(error) });
-    throw new Error(
-      `Could not refresh the Withings access token (${error instanceof Error ? error.message : error}). ` +
-        "If this keeps happening, disconnect this server and connect it again to sign in to Withings.",
-      { cause: error }
-    );
+    throw new TokenRefreshError(error);
   }
-}
-
-/**
- * Get usable tokens after Withings rejected `rejected`. Tool calls often run in
- * parallel, so another one may have refreshed already; use its tokens then,
- * because refreshing again would spend a refresh token that was just replaced.
- */
-async function replaceRejectedTokens(
-  mcpToken: string,
-  rejected: TokenData
-): Promise<TokenData> {
-  const stored = await tokenStore.getTokens(mcpToken);
-  if (!stored) {
-    throw new Error("Invalid or expired token");
-  }
-
-  return stored.withingsAccessToken === rejected.withingsAccessToken
-    ? await refreshTokens(mcpToken, stored)
-    : stored;
 }
 
 /**
@@ -147,7 +155,7 @@ export async function makeWithingsRequest<T = unknown>(
     }
 
     logger.warn("Withings rejected the access token, refreshing and retrying");
-    tokenData = await replaceRejectedTokens(mcpToken, tokenData);
+    tokenData = await refreshTokens(mcpToken, tokenData);
     return await sendRequest<T>(tokenData.withingsAccessToken, endpoint, params);
   }
 }

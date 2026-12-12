@@ -633,7 +633,7 @@ Tools are registered using a centralized approach:
 - `makeWithingsRequest<T>()`: Generic authenticated request handler with typed responses (interfaces in src/types/withings.ts)
 - Automatically maps MCP tokens to Withings tokens via token store
 - **Automatic Token Refresh**: Checks if Withings access token is expired or expiring within 5 minutes, and automatically refreshes it using the refresh token before making API calls
-- **Rejected tokens**: If Withings answers 401 or 343, the token is refreshed and the request retried once. Tokens that a parallel call has already refreshed are reused instead of refreshing again
+- **Rejected tokens**: If Withings answers 401 or 343, the token is refreshed and the request retried once. Parallel calls share one refresh per process (`refreshTokens()`), because Withings can refuse a refresh token that was just used
 - Any status other than 0 throws `WithingsApiError` (src/withings/errors.ts), which carries the status, its meaning and any explanation from Withings
 - All requests use POST with `application/x-www-form-urlencoded` content type
 
