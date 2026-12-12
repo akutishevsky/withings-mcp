@@ -8,6 +8,7 @@ import {
 } from "../withings/api.js";
 import { addReadableTimestamps } from "../utils/timestamp.js";
 import {
+  AFIB_RESULT_MAP,
   DEVICE_MODEL_MAP,
   MEASURE_TYPE_MAP,
   WORKOUT_CATEGORY_MAP,
@@ -18,6 +19,8 @@ import type { MeasureGroup, Measure, Workout } from "../types/withings.js";
 const MEASURE_TYPES_DESCRIPTION = Object.entries(MEASURE_TYPE_MAP)
   .map(([id, label]) => `${id}=${label}`)
   .join(", ");
+
+const AFIB_RESULT_TYPE = 130;
 
 export function registerMeasureTools(server: McpServer, mcpAccessToken: string) {
   // Register get_measures tool
@@ -97,6 +100,11 @@ export function registerMeasureTools(server: McpServer, mcpAccessToken: string) 
                       MEASURE_TYPE_MAP[measure.type] ||
                       `Unknown type ${measure.type}`,
                     calculated_value: calculatedValue,
+                    ...(measure.type === AFIB_RESULT_TYPE && {
+                      value_description:
+                        AFIB_RESULT_MAP[calculatedValue] ||
+                        `Unknown result ${calculatedValue}`,
+                    }),
                   };
                 });
               }

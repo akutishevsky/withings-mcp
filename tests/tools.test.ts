@@ -74,6 +74,19 @@ describe("get_measures", () => {
     expect((await measure({ type })).type_description).toBe(label);
   });
 
+  test.each([
+    [0, "Negative"],
+    [9, "Negative, normal heart rate"],
+    [11, "Positive, normal heart rate"],
+    [42, "Unknown result 42"],
+  ])("explains atrial fibrillation result %d", async (value, label) => {
+    expect((await measure({ type: 130, value })).value_description).toBe(label);
+  });
+
+  test("does not explain values of other types", async () => {
+    expect(await measure({ type: 139, value: 1 })).not.toHaveProperty("value_description");
+  });
+
   test("advertises every known measure type to the client", () => {
     const text = harness.paramDescription("get_measures", "meastypes");
     for (const [id, label] of Object.entries(MEASURE_TYPE_MAP)) {

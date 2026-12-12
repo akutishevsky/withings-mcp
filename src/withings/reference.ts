@@ -287,3 +287,23 @@ export const DEVICE_MODEL_MAP: Record<number, string> = {
   1065: "iGlucose Essential",
   1066: "iPulse OX",
 };
+
+// Meaning of the value of measure type 130 (atrial fibrillation result). It is a
+// classification, not a quantity. The ECG list's afib_details field uses a
+// similar but different table, and type 139 has none in the spec.
+export const AFIB_RESULT_MAP: Record<number, string> = {
+  0: "Negative",
+  1: "Positive",
+  2: "Inconclusive",
+  3: "No signal",
+  4: "Other",
+  5: "Noise",
+  6: "Low heart rate",
+  7: "High heart rate",
+  8: "Inconclusive US",
+  9: "Negative, normal heart rate",
+  10: "Negative, high heart rate",
+  11: "Positive, normal heart rate",
+  12: "Positive, high heart rate",
+  13: "No diagnosis",
+};
