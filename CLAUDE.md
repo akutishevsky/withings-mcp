@@ -40,6 +40,7 @@ src/
 ├── server/                   # Server components
 │   ├── app.ts               # Hono app setup, route mounting, MCP_ENDPOINT constant
 │   ├── mcp-endpoints.ts     # Unified MCP handler for /mcp endpoint (GET/POST/DELETE)
+│   ├── replay-handshake.ts  # Handshake for sessions rebuilt after a restart
 │   ├── middleware.ts        # Bearer token authentication
 │   └── rate-limiter.ts      # Rate limiting middleware using Supabase
 ├── tools/                    # MCP tools organized by Withings API category
@@ -235,9 +236,10 @@ The server uses the SDK's **`WebStandardStreamableHTTPServerTransport`** (Stream
 A session ID the process has no memory of — after a restart, an idle eviction, or because another instance handled the handshake — is rebuilt from `mcp_sessions` instead of returning 404. This matters because recovery from a 404 is slow and unreliable, not because it is impossible. The TypeScript SDK client throws without ever clearing its session ID ([typescript-sdk#1708](https://github.com/modelcontextprotocol/typescript-sdk/issues/1708)), so a client built on it wedges until the whole app is restarted; the Claude connector does recover, but only through its own retry logic and only after a burst of failures (production, 2026-09-09: rejections at 09:22:15 and 09:22:19, re-initialization at 09:22:21). Rehydration exists to avoid paying that wherever the request *can* be served. Where it cannot — the stored row names a different owner, so there is nothing this bearer is entitled to rebuild — 404 remains the right answer, and is strictly better than the 403 it replaced: 403 asserts that re-authenticating will not help, when re-initializing is exactly what helps, and it was an existence oracle distinguishing a live session ID from a fabricated one.
 
 How it works:
-- The rehydrated transport is constructed **without** `sessionIdGenerator`, putting it in stateless mode so `validateSession()` returns early instead of rejecting the request with `400 "Bad Request: Server not initialized"` — the handshake that would have set that flag happened in a process that no longer exists
-- `transport.sessionId` is then assigned directly (a public field on the SDK's `Transport` interface), so responses keep echoing the client's existing `Mcp-Session-Id` and the client never learns anything changed
-- Ownership is enforced in `handleMcp` before rehydrating, since a stateless transport performs no session validation of its own
+- The rehydrated transport is an ordinary session transport whose `sessionIdGenerator` returns the client's **existing** session ID. A session transport refuses everything until it has handled an `initialize`, and the client will not send another, so `replayHandshake()` (src/server/replay-handshake.ts) sends one on its behalf before the real request is forwarded
+- Responses keep echoing the client's `Mcp-Session-Id`, so the client never learns anything changed. `onsessioninitialized` is deliberately not set: the row already exists, and the replay must not look like a new session
+- Do not go back to a **stateless** transport (no `sessionIdGenerator`) here. Earlier versions reused one per session, but since SDK 2.3.0 it serves a single request and then throws
+- Ownership is enforced in `handleMcp` before rehydrating, since the transport checks session IDs but knows nothing about bearers
 - Concurrent requests for the same cold session share one in-flight rehydration (`rehydrating` Map) rather than racing. The Map is keyed by session ID **and owner**: a rehydration started under a bearer that has since been rotated away builds tools closed over the dead token value, so it must not be joined across a rotation
 - The same rebuild serves a **bearer-token rotation**. `resolveSession()` re-reads `mcp_sessions` whenever the cached owner disagrees with the presented bearer and rebuilds under the stored owner — the stored row is verified *before* anything is torn down, so a refused request mutates nothing and cannot be used to kill a stranger's transport
 - Nothing else needs restoring: tool handlers close over the MCP token alone and re-read all Withings credentials from Supabase per call
@@ -591,7 +593,7 @@ Each initialization request creates a **separate McpServer instance** and its ow
 - On initialization POST: transport + McpServer created, `server.connect(transport)` called, then `transport.handleRequest()` processes the request
 - On subsequent requests: looked up from the session Map and forwarded via `transport.handleRequest()` — the Map is trusted only while its recorded owner matches the presented bearer
 - On an ownership mismatch: `mcp_sessions` is re-read. A row naming the presented bearer rebuilds the session (the token-rotation self-heal); anything else — including a store error, which fails closed — is `404 {"error": "invalid_session"}`
-- On a request for a session this process doesn't know: rebuilt from `mcp_sessions` via a stateless transport with `sessionId` assigned (see Session Rehydration)
+- On a request for a session this process doesn't know: rebuilt from `mcp_sessions` with a replayed handshake (see Session Rehydration)
 - Session cleanup via `onsessionclosed` callback (triggered by DELETE requests), which clears both the Map and the stored row
 
 ### Tool Registration

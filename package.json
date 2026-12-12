@@ -30,15 +30,14 @@
   },
   "homepage": "https://github.com/akutishevsky/withings-mcp#readme",
   "dependencies": {
-    "@cfworker/json-schema": "^4.1.1",
-    "@modelcontextprotocol/hono": "^2.0.0-alpha.2",
-    "@modelcontextprotocol/server": "^2.0.0-alpha.2",
-    "@supabase/supabase-js": "^2.45.0",
-    "hono": "^4.12.31",
-    "zod": "^4.0.0"
+    "@modelcontextprotocol/hono": "^2.0.2",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "@supabase/supabase-js": "^2.120.0",
+    "hono": "^4.13.24",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "typescript": "^5.7.2"
+    "typescript": "^5.9.3"
   }
 }
