@@ -600,4 +600,65 @@ describe("MCP session ownership", () => {
     }
   });
 
+  describe("a session this process has never seen (after a restart)", () => {
+    const COLD = "session-from-a-previous-process";
+
+    function getRequest(token: string, sessionId: string): Request {
+      return new Request(MCP_URL, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "mcp-session-id": sessionId,
+          Accept: "text/event-stream",
+        },
+      });
+    }
+
+    beforeEach(() => {
+      mcpSessions.set(COLD, { session_id: COLD, mcp_token: T1 });
+    });
+
+    afterEach(async () => {
+      // The session Map outlives a test, so end the session for the next one
+      mcpSessions.set(COLD, { session_id: COLD, mcp_token: T1 });
+      await app.fetch(deleteRequest(T1, COLD));
+    });
+
+    test("serves every request, not only the first, from one store read", async () => {
+      for (const id of [2, 3, 4]) {
+        const res = await app.fetch(postRequest(toolsListRequest(id), T1, COLD));
+        expect(res.status).toBe(200);
+        expect(res.headers.get("mcp-session-id")).toBe(COLD);
+
+        const body = await readJsonRpc(res);
+        expect(body.error).toBeUndefined();
+        expect(body.id).toBe(id);
+      }
+
+      const calls = fake.callsFor("mcp_sessions");
+      expect(calls.filter((o) => o.action === "select")).toHaveLength(1);
+      // The replayed handshake must not be mistaken for a new session
+      expect(calls.filter((o) => o.action === "upsert")).toHaveLength(0);
+    });
+
+    test("survives the client reconnecting its stream and posting at once", async () => {
+      const [stream, first, second] = await Promise.all([
+        app.fetch(getRequest(T1, COLD)),
+        app.fetch(postRequest(toolsListRequest(2), T1, COLD)),
+        app.fetch(postRequest(toolsListRequest(3), T1, COLD)),
+      ]);
+
+      expect(stream.status).toBe(200);
+      expect((await readJsonRpc(first)).id).toBe(2);
+      expect((await readJsonRpc(second)).id).toBe(3);
+
+      await stream.body?.cancel();
+    });
+
+    test("can be ended by the client as its first request", async () => {
+      const res = await app.fetch(deleteRequest(T1, COLD));
+
+      expect(res.status).toBe(200);
+      expect(mcpSessions.has(COLD)).toBe(false);
+    });
+  });
 });

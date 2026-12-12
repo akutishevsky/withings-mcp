@@ -4,6 +4,7 @@ import {
   WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/server";
 import { sessionStore } from "../auth/session-store.js";
+import { replayHandshake } from "./replay-handshake.js";
 import { registerAllTools } from "../tools/index.js";
 import { createLogger } from "../utils/logger.js";
 import type { AppContext } from "../types/hono.js";
@@ -129,13 +130,13 @@ function createServer(mcpToken: string): McpServer {
  * Rebuild a session this process has no memory of — after a restart, an idle
  * eviction, or because another instance handled the handshake.
  *
- * The transport is created *without* a `sessionIdGenerator`, which puts it in
- * stateless mode: `validateSession()` returns immediately instead of rejecting
- * the request with "Bad Request: Server not initialized", since the handshake
- * that would have set that flag happened in a process that no longer exists.
- * Assigning `sessionId` afterwards (a public field on the SDK's Transport
- * interface) makes the transport keep echoing the client's existing
- * Mcp-Session-Id, so the client never learns anything changed.
+ * The transport is an ordinary session transport whose `sessionIdGenerator`
+ * hands back the client's existing id, taken through the handshake it missed by
+ * `replayHandshake()`. From then on it behaves like any other session, and the
+ * client never learns anything changed.
+ *
+ * It cannot be a stateless transport (one without a `sessionIdGenerator`): the
+ * SDK allows those a single request each since 2.3.0.
  *
  * Nothing else needs restoring: tool handlers close over the MCP token alone
  * and re-read every Withings credential from Supabase per call. The negotiated
@@ -154,10 +155,7 @@ async function rehydrateSession(
   let session: Session | undefined;
 
   const transport = new WebStandardStreamableHTTPServerTransport({
-    // Close over the id rather than taking the callback argument: this SDK
-    // passes `this.sessionId` (which we assign below, so it is correct today),
-    // but a stateless transport has no session of its own and a future version
-    // could reasonably pass `undefined` here.
+    sessionIdGenerator: () => sessionId,
     onsessionclosed: () => {
       if (session) forgetSession(sessionId, session);
       void sessionStore.delete(sessionId).catch((err) => {
@@ -168,13 +166,13 @@ async function rehydrateSession(
       logger.info("MCP session closed");
     },
   });
-  transport.sessionId = sessionId;
 
   transport.onclose = () => {
     if (session) forgetSession(sessionId, session);
   };
 
   await createServer(mcpToken).connect(transport);
+  await replayHandshake(transport);
 
   session = {
     transport,

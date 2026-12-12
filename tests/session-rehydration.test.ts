@@ -2,20 +2,17 @@
  * Tests for the MCP session rehydration mechanism (src/server/mcp-endpoints.ts).
  *
  * After a restart / idle eviction this server rebuilds a session the process has
- * no memory of, instead of forcing every connected client to re-handshake. That
- * trick leans on three pieces of SDK behaviour that are real but undocumented,
- * and which a future `@modelcontextprotocol/server` bump could silently remove:
+ * no memory of, instead of forcing every connected client to re-handshake. It
+ * does so with an ordinary session transport that is given the client's existing
+ * id and taken through the handshake by `replayHandshake()`. That leans on SDK
+ * behaviour a future `@modelcontextprotocol/server` bump could change:
  *
- *   1. A transport constructed WITHOUT `sessionIdGenerator` runs in stateless
- *      mode, where `validateSession()` bails out immediately
- *      (`if (this.sessionIdGenerator === void 0) return;`) rather than rejecting
- *      the request with "Bad Request: Server not initialized".
- *   2. `sessionId` is a public, mutable field on the transport, and every
- *      header-emitting branch is guarded only by `sessionId !== undefined`, so
- *      assigning it makes responses keep echoing the client's original id.
- *   3. A stateless transport can be REUSED across many requests. SDK v1
- *      explicitly banned this; v2 silently dropped the guard. Upstream PR
- *      typescript-sdk#2421 intends to restore it.
+ *   1. The transport takes its id from `sessionIdGenerator` when it handles
+ *      `initialize`, and accepts requests carrying that id from then on.
+ *   2. `close()` does not fire `onsessionclosed`.
+ *
+ * Earlier versions reused a stateless transport instead, which SDK 2.3.0 ruled
+ * out: those now serve one request each.
  *
  * These tests drive the SDK directly (transport + `McpServer` + web-standard
  * `Request` objects) rather than going through Hono, so they fail on an SDK
@@ -33,6 +30,7 @@ import {
   WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { replayHandshake } from "../src/server/replay-handshake.js";
 
 const MCP_URL = "http://localhost/mcp";
 
@@ -59,19 +57,17 @@ function createTestServer(): McpServer {
   return server;
 }
 
-/**
- * Build a rehydrated transport exactly the way `rehydrateSession()` does:
- * stateless mode (no `sessionIdGenerator`) plus a hand-assigned `sessionId`.
- */
+/** Build a rehydrated transport the way `rehydrateSession()` does. */
 async function rehydrateTransport(
   sessionId: string,
   onsessionclosed?: (id?: string) => void
 ): Promise<WebStandardStreamableHTTPServerTransport> {
-  const transport = new WebStandardStreamableHTTPServerTransport(
-    onsessionclosed ? { onsessionclosed } : {}
-  );
-  transport.sessionId = sessionId;
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: () => sessionId,
+    onsessionclosed,
+  });
   await createTestServer().connect(transport);
+  await replayHandshake(transport);
   return transport;
 }
 
@@ -191,7 +187,7 @@ describe("MCP session rehydration", () => {
   });
 
   describe("rehydration", () => {
-    test("a stateless transport with an assigned sessionId serves tools/list", async () => {
+    test("a rehydrated transport serves tools/list", async () => {
       const transport = await rehydrateTransport(PRE_EXISTING_SESSION_ID);
 
       const response = await transport.handleRequest(
@@ -230,9 +226,7 @@ describe("MCP session rehydration", () => {
     });
 
     test("the client's original session id is echoed back", async () => {
-      // Header emission is guarded only by `sessionId !== undefined`, so the
-      // hand-assigned id keeps flowing back and the client never learns that
-      // the session was rebuilt.
+      // So the client never learns that the session was rebuilt.
       const transport = await rehydrateTransport(PRE_EXISTING_SESSION_ID);
 
       const response = await transport.handleRequest(
@@ -244,6 +238,27 @@ describe("MCP session rehydration", () => {
       );
 
       await response.text();
+      await transport.close();
+    });
+
+    test("a request naming a different session is refused", async () => {
+      const transport = await rehydrateTransport(PRE_EXISTING_SESSION_ID);
+
+      const response = await transport.handleRequest(
+        postRequest(toolsListRequest(1), "some-other-session")
+      );
+
+      expect(response.status).toBe(404);
+
+      await transport.close();
+    });
+
+    test("a handshake the transport refuses is reported, not swallowed", async () => {
+      const transport = await rehydrateTransport(PRE_EXISTING_SESSION_ID);
+
+      // Already initialized, so the SDK answers the second handshake with 400
+      await expect(replayHandshake(transport)).rejects.toThrow("HTTP 400");
+
       await transport.close();
     });
 
@@ -272,16 +287,10 @@ describe("MCP session rehydration", () => {
     });
   });
 
-  describe("transport reuse (guards typescript-sdk#2421)", () => {
+  describe("transport reuse", () => {
     test("one rehydrated transport serves many sequential requests without leaking", async () => {
-      // SDK v1 threw when a stateless transport handled a second request; v2
-      // dropped that guard, which is what makes a single long-lived rehydrated
-      // transport per session viable. Upstream PR #2421 wants the guard back.
-      //
-      // IF THIS TEST FAILS AFTER AN SDK BUMP: the reuse guard was most likely
-      // reinstated. Rehydration then needs reworking — e.g. building a fresh
-      // transport per request, or restoring real stateful sessions — rather
-      // than relaxing this assertion.
+      // A rehydrated session lives as long as any other, so its transport has
+      // to outlast the first request.
       const transport = await rehydrateTransport(PRE_EXISTING_SESSION_ID);
       const REQUEST_COUNT = 50;
 
