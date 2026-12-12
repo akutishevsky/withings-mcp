@@ -6,6 +6,7 @@ import { getSupabaseClient } from "../db/supabase.js";
 import { createLogger } from "../utils/logger.js";
 import { rateLimit } from "../server/rate-limiter.js";
 import { encrypt, decrypt } from "../utils/encryption.js";
+import { WithingsApiError } from "../withings/errors.js";
 import { Buffer } from "node:buffer";
 
 const logger = createLogger({ component: "oauth" });
@@ -1127,7 +1128,7 @@ export async function refreshWithingsToken(
 
   if (tokenData.status !== 0) {
     logger.error("Withings token refresh failed");
-    throw new Error(`Failed to refresh Withings token: ${tokenData.status}`);
+    throw new WithingsApiError(tokenData.status);
   }
 
   logger.info("Token refresh completed successfully");

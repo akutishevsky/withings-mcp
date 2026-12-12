@@ -211,8 +211,10 @@ export function categorizeError(error: unknown): string {
 
   // Withings errors know their category from the status code, which is more
   // reliable than matching words in their text
-  if (error instanceof WithingsApiError) {
-    return error.category;
+  for (const candidate of [error, error.cause]) {
+    if (candidate instanceof WithingsApiError) {
+      return candidate.category;
+    }
   }
 
   const message = error.message.toLowerCase();

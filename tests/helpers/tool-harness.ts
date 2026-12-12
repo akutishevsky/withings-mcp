@@ -12,6 +12,7 @@ import { spyOn } from "bun:test";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import { tokenStore, type TokenData } from "../../src/auth/token-store.js";
+import { setOAuthConfig } from "../../src/config.js";
 import { registerAllTools } from "../../src/tools/index.js";
 
 export interface WithingsRequest {
@@ -41,6 +42,12 @@ type Responder = (request: WithingsRequest) => unknown;
 export const ok = (body: unknown) => ({ status: 0, body });
 
 export function makeToolHarness() {
+  setOAuthConfig({
+    clientId: "client-id",
+    clientSecret: "client-secret",
+    redirectUri: "http://localhost/callback",
+  });
+
   const tools = new Map<string, RegisteredTool>();
   registerAllTools(
     {
@@ -65,6 +72,7 @@ export function makeToolHarness() {
 
   const spies = [
     spyOn(console, "log").mockImplementation(() => {}),
+    spyOn(console, "warn").mockImplementation(() => {}),
     spyOn(console, "error").mockImplementation(() => {}),
     spyOn(tokenStore, "getTokens").mockImplementation(async () => ({ ...tokens })),
     spyOn(tokenStore, "updateTokens").mockImplementation(async (_token, updates) => {

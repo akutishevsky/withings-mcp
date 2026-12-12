@@ -481,6 +481,13 @@ describe("categorizeError", () => {
     expect(categorizeError(new WithingsApiError(status, "token"))).toBe(expected);
   });
 
+  test("looks through a wrapper to the Withings error that caused it", () => {
+    const error = new Error("Could not refresh the access token", {
+      cause: new WithingsApiError(601),
+    });
+    expect(categorizeError(error)).toBe("rate_limited");
+  });
+
   // The checks run in a fixed order, so an earlier pattern wins even when a
   // later one looks like a better fit. Documented rather than judged.
   test("earlier patterns win: 'startdate is required' is a date error, not a param error", () => {

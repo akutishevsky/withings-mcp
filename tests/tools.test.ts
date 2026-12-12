@@ -274,7 +274,6 @@ describe("Withings errors", () => {
 
   test.each([
     [100, "Error: Withings API error 100: Authentication failed"],
-    [343, "Error: Withings API error 343: The access token is missing or invalid"],
     [601, "Error: Withings API error 601: Too many requests"],
     [2555, "Error: Withings API error 2555: Not allowed to access this data"],
     [503, "Error: Withings API error 503: The request was rejected"],
@@ -286,5 +285,65 @@ describe("Withings errors", () => {
     expect(await failWith({ status: 503, error: "Invalid Params: bad startdate" })).toBe(
       "Error: Withings API error 503: The request was rejected: Invalid Params: bad startdate"
     );
+  });
+
+  const isRefresh = (url: string) => url.endsWith("/v2/oauth2");
+  const newTokens = ok({
+    access_token: "access-2",
+    refresh_token: "refresh-2",
+    userid: "1",
+    expires_in: 10800,
+  });
+
+  test.each([401, 343])("status %d refreshes the token and retries once", async (status) => {
+    harness.respondWith(({ url, accessToken }) => {
+      if (isRefresh(url)) return newTokens;
+      return accessToken === "access-2" ? ok({ devices: [] }) : { status };
+    });
+
+    const result = await harness.call("get_user_devices");
+
+    expect(result.data).toEqual({ devices: [] });
+    expect(harness.requests.map((r) => r.accessToken)).toEqual(["access-1", null, "access-2"]);
+    expect(harness.requests[1].params.refresh_token).toBe("refresh-1");
+  });
+
+  test.each([
+    [401, "Authentication failed"],
+    [343, "The access token is missing or invalid"],
+  ])("gives up when status %d persists with the new token", async (status, meaning) => {
+    harness.respondWith(({ url }) => (isRefresh(url) ? newTokens : { status }));
+
+    const result = await harness.call("get_user_devices");
+
+    expect(result.text).toBe(`Error: Withings API error ${status}: ${meaning}`);
+    expect(harness.requests).toHaveLength(3);
+  });
+
+  test("does not refresh for other errors", async () => {
+    await failWith({ status: 601 });
+    expect(harness.requests).toHaveLength(1);
+  });
+
+  test("uses tokens another call has already refreshed", async () => {
+    harness.respondWith(({ accessToken }) => {
+      if (accessToken === "access-2") return ok({ devices: [] });
+      harness.setTokens({ withingsAccessToken: "access-2" });
+      return { status: 401 };
+    });
+
+    const result = await harness.call("get_user_devices");
+
+    expect(result.isError).toBe(false);
+    expect(harness.requests.map((r) => r.accessToken)).toEqual(["access-1", "access-2"]);
+  });
+
+  test("tells the user to reconnect when the refresh is refused", async () => {
+    harness.respondWith(() => ({ status: 401 }));
+
+    const { text } = await harness.call("get_user_devices");
+
+    expect(text).toContain("Withings API error 401");
+    expect(text).toContain("disconnect this server and connect it again");
   });
 });

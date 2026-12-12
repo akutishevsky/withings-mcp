@@ -1,4 +1,4 @@
-import { tokenStore } from "../auth/token-store.js";
+import { tokenStore, type TokenData } from "../auth/token-store.js";
 import { refreshWithingsToken } from "../auth/oauth.js";
 import { getOAuthConfig } from "../config.js";
 import { createLogger } from "../utils/logger.js";
@@ -31,8 +31,86 @@ const WITHINGS_API_BASE = "https://wbsapi.withings.net";
 const EXPIRY_BUFFER_MS = 5 * 60 * 1000;
 
 /**
+ * Exchange the Withings refresh token for new tokens and store them
+ */
+async function refreshTokens(mcpToken: string, current: TokenData): Promise<TokenData> {
+  try {
+    const now = Date.now();
+    const refreshed = await refreshWithingsToken(
+      current.withingsRefreshToken,
+      getOAuthConfig()
+    );
+
+    const updates = {
+      withingsAccessToken: refreshed.accessToken,
+      withingsRefreshToken: refreshed.refreshToken,
+      expiresAt: now + refreshed.expiresIn * 1000,
+    };
+    await tokenStore.updateTokens(mcpToken, updates);
+
+    logger.info("Token refresh successful");
+    return { ...current, ...updates };
+  } catch (error) {
+    logger.error("Token refresh failed", { error: String(error) });
+    throw new Error(
+      `Could not refresh the Withings access token (${error instanceof Error ? error.message : error}). ` +
+        "If this keeps happening, disconnect this server and connect it again to sign in to Withings.",
+      { cause: error }
+    );
+  }
+}
+
+/**
+ * Get usable tokens after Withings rejected `rejected`. Tool calls often run in
+ * parallel, so another one may have refreshed already; use its tokens then,
+ * because refreshing again would spend a refresh token that was just replaced.
+ */
+async function replaceRejectedTokens(
+  mcpToken: string,
+  rejected: TokenData
+): Promise<TokenData> {
+  const stored = await tokenStore.getTokens(mcpToken);
+  if (!stored) {
+    throw new Error("Invalid or expired token");
+  }
+
+  return stored.withingsAccessToken === rejected.withingsAccessToken
+    ? await refreshTokens(mcpToken, stored)
+    : stored;
+}
+
+/**
+ * Send one request to the Withings API
+ * @throws WithingsApiError if Withings reports a status other than success
+ */
+async function sendRequest<T>(
+  accessToken: string,
+  endpoint: string,
+  params: URLSearchParams
+): Promise<T> {
+  const response = await fetch(`${WITHINGS_API_BASE}${endpoint}`, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${accessToken}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: params.toString(),
+  });
+
+  const data = await response.json() as { status: number; body: T; error?: string };
+
+  // Check Withings API status
+  if (data.status !== 0) {
+    throw new WithingsApiError(data.status, data.error);
+  }
+
+  return data.body;
+}
+
+/**
  * Make an authenticated request to the Withings API
- * Automatically refreshes expired tokens
+ * Automatically refreshes expired tokens, and retries once with new tokens if
+ * Withings rejects the access token before its expected expiry
  */
 export async function makeWithingsRequest<T = unknown>(
   mcpToken: string,
@@ -47,38 +125,10 @@ export async function makeWithingsRequest<T = unknown>(
   }
 
   // Check if token is expired or about to expire
-  const now = Date.now();
-  const isExpiringSoon = tokenData.expiresAt - now < EXPIRY_BUFFER_MS;
-
+  const isExpiringSoon = tokenData.expiresAt - Date.now() < EXPIRY_BUFFER_MS;
   if (isExpiringSoon) {
     logger.info("Access token expired or expiring soon, refreshing");
-
-    try {
-      // Refresh the Withings token
-      const config = getOAuthConfig();
-      const refreshedTokens = await refreshWithingsToken(
-        tokenData.withingsRefreshToken,
-        config
-      );
-
-      // Update the stored tokens
-      await tokenStore.updateTokens(mcpToken, {
-        withingsAccessToken: refreshedTokens.accessToken,
-        withingsRefreshToken: refreshedTokens.refreshToken,
-        expiresAt: now + refreshedTokens.expiresIn * 1000,
-      });
-
-      // Get the updated token data
-      tokenData = await tokenStore.getTokens(mcpToken);
-      if (!tokenData) {
-        throw new Error("Failed to retrieve updated tokens");
-      }
-
-      logger.info("Token refresh successful");
-    } catch (error) {
-      logger.error("Token refresh failed", { error: String(error) });
-      throw new Error(`Failed to refresh access token: ${error}`);
-    }
+    tokenData = await refreshTokens(mcpToken, tokenData);
   }
 
   // Build request parameters
@@ -87,24 +137,19 @@ export async function makeWithingsRequest<T = unknown>(
     ...additionalParams,
   });
 
-  // Make request to Withings API
-  const response = await fetch(`${WITHINGS_API_BASE}${endpoint}`, {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${tokenData.withingsAccessToken}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: params.toString(),
-  });
+  try {
+    return await sendRequest<T>(tokenData.withingsAccessToken, endpoint, params);
+  } catch (error) {
+    const canRetry =
+      error instanceof WithingsApiError && error.isRejectedToken && !isExpiringSoon;
+    if (!canRetry) {
+      throw error;
+    }
 
-  const data = await response.json() as { status: number; body: T; error?: string };
-
-  // Check Withings API status
-  if (data.status !== 0) {
-    throw new WithingsApiError(data.status, data.error);
+    logger.warn("Withings rejected the access token, refreshing and retrying");
+    tokenData = await replaceRejectedTokens(mcpToken, tokenData);
+    return await sendRequest<T>(tokenData.withingsAccessToken, endpoint, params);
   }
-
-  return data.body;
 }
 
 /**
