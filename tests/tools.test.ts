@@ -123,6 +123,13 @@ describe("get_measures", () => {
     expect(await measure({ type: 139, value: 1 })).not.toHaveProperty("value_description");
   });
 
+  test("names the body position when it is known", async () => {
+    expect((await measure({ type: 173, position: 0 })).position_description).toBe("Right wrist");
+    expect((await measure({ type: 173, position: 10 })).position_description).toBe("Left leg");
+    expect(await measure({ type: 173, position: 99 })).not.toHaveProperty("position_description");
+    expect(await measure({ type: 1 })).not.toHaveProperty("position_description");
+  });
+
   test("dates a reading in the timezone of the response", async () => {
     harness.respondWith(() =>
       ok({ timezone: "Europe/Paris", measuregrps: [{ date: 1705359600, measures: [] }] })

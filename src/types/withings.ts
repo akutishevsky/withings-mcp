@@ -55,6 +55,7 @@ export interface Measure {
   unit: number;
   algo?: number;
   fm?: number;
+  position?: number;
   [key: string]: unknown;
 }
 
