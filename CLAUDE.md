@@ -137,6 +137,8 @@ MCP tools accept dates in human-readable YYYY-MM-DD format (e.g., "2025-11-17") 
 
 **Used by:** Tools that accept date parameters (`get_sleep`, `get_hrv`, `get_measures`, `get_intraday_activity`, `list_heart_records`, `list_stetho_records`)
 
+`get_sleep_summary`, `get_workouts` and `get_activity` send their dates to Withings as text, but `dailyParams()` (src/withings/api.ts) runs them through the same function first, so a date that does not exist is refused there too.
+
 #### Output: Unix Timestamp → Timezone-Aware Datetime
 
 The server automatically converts Unix timestamps in API responses to human-readable datetime strings using timezone information from the Withings API.
