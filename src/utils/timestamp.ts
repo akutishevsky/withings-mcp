@@ -132,6 +132,17 @@ export function formatTimestampWithTimezone(
   }
 }
 
+/** Localized datetime string, or UTC ISO 8601 when no timezone is known */
+function readableTime(timestamp: number, timezone?: string): string {
+  return timezone
+    ? formatTimestampWithTimezone(timestamp, timezone)
+    : formatTimestamp(timestamp);
+}
+
+function isTimestampField(key: string, value: unknown): value is number {
+  return TIMESTAMP_FIELDS.includes(key) && typeof value === "number" && value > 0;
+}
+
 /**
  * Recursively processes an object and converts Unix timestamp fields to
  * human-readable datetime strings. Timestamps are converted to the timezone of
@@ -170,22 +181,9 @@ export function addReadableTimestamps(obj: any, parentTimezone?: string): any {
 
     // Second pass: process all fields
     for (const [key, value] of Object.entries(obj)) {
-      // Check if this is a timestamp field
-      if (
-        TIMESTAMP_FIELDS.includes(key) &&
-        typeof value === "number" &&
-        value > 0
-      ) {
-        // Replace timestamp with localized datetime string
-        if (timezone) {
-          processed[key] = formatTimestampWithTimezone(value, timezone);
-        } else {
-          processed[key] = formatTimestamp(value);
-        }
-      } else {
-        // Recursively process nested objects/arrays
-        processed[key] = addReadableTimestamps(value, timezone);
-      }
+      processed[key] = isTimestampField(key, value)
+        ? readableTime(value, timezone)
+        : addReadableTimestamps(value, timezone);
     }
 
     return processed;
@@ -235,9 +233,7 @@ export function addReadableNightEvents(summary: any): any {
     let time = start;
     readable[eventType] = offsets.map((offset: number) => {
       time += offset;
-      return timezone
-        ? formatTimestampWithTimezone(time, timezone)
-        : formatTimestamp(time);
+      return readableTime(time, timezone);
     });
   }
 

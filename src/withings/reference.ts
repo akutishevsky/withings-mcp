@@ -308,42 +308,42 @@ export const AFIB_RESULT_MAP: Record<number, string> = {
   13: "No diagnosis",
 };
 
-// Where on the body a measurement was taken. Segment measures (173-175) return
-// one row per limb that differ only by this.
-export const POSITION_MAP: Record<number, string> = {
-  0: "Right wrist",
-  1: "Left wrist",
-  2: "Right arm",
-  3: "Left arm",
-  4: "Right foot",
-  5: "Left foot",
-  6: "Between legs",
-  7: "Whole body", // Not in the spec, but usual for body composition readings
-  8: "Left part of the body",
-  9: "Right part of the body",
-  10: "Left leg",
-  11: "Right leg",
-  12: "Torso",
-  13: "Left hand",
-  14: "Right hand",
-  15: "Cardiovascular aortic area",
-  16: "Cardiovascular pulmonic area",
-  17: "Cardiovascular tricuspid area",
-  18: "Cardiovascular mitral area",
-  19: "Cardiovascular apex area",
-  20: "Pulmonary front upper right area",
-  21: "Pulmonary front upper left area",
-  22: "Pulmonary front bottom right area",
-  23: "Pulmonary front bottom left area",
-  24: "Pulmonary back upper left area",
-  25: "Pulmonary back upper right area",
-  26: "Pulmonary back bottom left area",
-  27: "Pulmonary back bottom right area",
-  28: "Wide mode area",
-  29: "Between arms",
-  30: "Hold right",
-  31: "Hold left",
-};
+// Where on the body a measurement was taken, indexed by position code. Segment
+// measures (173-175) return one row per limb that differ only by this.
+export const POSITIONS: readonly string[] = [
+  "Right wrist",
+  "Left wrist",
+  "Right arm",
+  "Left arm",
+  "Right foot",
+  "Left foot",
+  "Between legs",
+  "Whole body", // Not in the spec, but usual for body composition readings
+  "Left part of the body",
+  "Right part of the body",
+  "Left leg",
+  "Right leg",
+  "Torso",
+  "Left hand",
+  "Right hand",
+  "Cardiovascular aortic area",
+  "Cardiovascular pulmonic area",
+  "Cardiovascular tricuspid area",
+  "Cardiovascular mitral area",
+  "Cardiovascular apex area",
+  "Pulmonary front upper right area",
+  "Pulmonary front upper left area",
+  "Pulmonary front bottom right area",
+  "Pulmonary front bottom left area",
+  "Pulmonary back upper left area",
+  "Pulmonary back upper right area",
+  "Pulmonary back bottom left area",
+  "Pulmonary back bottom right area",
+  "Wide mode area",
+  "Between arms",
+  "Hold right",
+  "Hold left",
+];
 
 /**
  * Withings sends a quantity as an integer and a power of ten: 70500 and -3 is

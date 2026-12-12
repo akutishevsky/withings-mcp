@@ -23,15 +23,15 @@ const SPECIFIC_MESSAGES: Record<number, string> = {
   2554: "Unknown action",
 };
 
-const AUTHENTICATION_FAILED = [100, 101, 102, 200, 401];
-const UNAUTHORIZED = [214, 277, 2553, 2555];
+const AUTHENTICATION_FAILED = new Set([100, 101, 102, 200, 401]);
+const UNAUTHORIZED = new Set([214, 277, 2553, 2555]);
 
 // Statuses that mean the access token itself was rejected
-const REJECTED_TOKEN = [343, 401];
+const REJECTED_TOKEN = new Set([343, 401]);
 
 function describeStatus(status: number): string {
-  if (AUTHENTICATION_FAILED.includes(status)) return "Authentication failed";
-  if (UNAUTHORIZED.includes(status)) return "Not allowed to access this data";
+  if (AUTHENTICATION_FAILED.has(status)) return "Authentication failed";
+  if (UNAUTHORIZED.has(status)) return "Not allowed to access this data";
   return SPECIFIC_MESSAGES[status] ?? "The request was rejected";
 }
 
@@ -50,14 +50,14 @@ export class WithingsApiError extends Error {
   }
 
   get isRejectedToken(): boolean {
-    return REJECTED_TOKEN.includes(this.status);
+    return REJECTED_TOKEN.has(this.status);
   }
 
   /** Analytics category, decided by status because the text is not reliable */
   get category(): string {
     if (this.status === 601) return "rate_limited";
     if (this.status === 522) return "network_error";
-    if (this.isRejectedToken || AUTHENTICATION_FAILED.includes(this.status)) {
+    if (this.isRejectedToken || AUTHENTICATION_FAILED.has(this.status)) {
       return "auth_expired";
     }
     return "withings_api_error";

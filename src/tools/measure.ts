@@ -11,7 +11,7 @@ import {
   AFIB_RESULT_MAP,
   DEVICE_MODEL_MAP,
   MEASURE_TYPE_MAP,
-  POSITION_MAP,
+  POSITIONS,
   WORKOUT_CATEGORY_MAP,
   scaledValue,
 } from "../withings/reference.js";
@@ -102,8 +102,8 @@ export function registerMeasureTools(server: McpServer, mcpAccessToken: string) 
                       `Unknown type ${measure.type}`,
                     calculated_value: calculatedValue,
                     ...(measure.position !== undefined &&
-                      POSITION_MAP[measure.position] && {
-                        position_description: POSITION_MAP[measure.position],
+                      POSITIONS[measure.position] && {
+                        position_description: POSITIONS[measure.position],
                       }),
                     ...(measure.type === AFIB_RESULT_TYPE && {
                       value_description:
