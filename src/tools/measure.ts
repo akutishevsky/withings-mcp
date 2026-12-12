@@ -15,8 +15,9 @@ import {
 import { withAnalytics, TOOL_ANNOTATIONS, toolResponse } from "./index.js";
 import type { MeasureGroup, Measure, Workout } from "../types/withings.js";
 
-const MEASURE_TYPES_DESCRIPTION =
-  "1=Weight(kg), 4=Height(meter), 5=Fat Free Mass(kg), 6=Fat Ratio(%), 8=Fat Mass Weight(kg), 9=Diastolic Blood Pressure(mmHg), 10=Systolic Blood Pressure(mmHg), 11=Heart Pulse(bpm)-only for BPM and scale devices, 12=Temperature(celsius), 54=SP02(%), 71=Body Temperature(celsius), 73=Skin Temperature(celsius), 76=Muscle Mass(kg), 77=Hydration(kg), 88=Bone Mass(kg), 91=Pulse Wave Velocity(m/s), 123=VO2 max is a numerical measurement of your body's ability to consume oxygen(ml/min/kg), 130=Atrial fibrillation result, 135=QRS interval duration based on ECG signal, 136=PR interval duration based on ECG signal, 137=QT interval duration based on ECG signal, 138=Corrected QT interval duration based on ECG signal, 139=Atrial fibrillation result from PPG, 155=Vascular age, 167=Nerve Health Score Conductance 2 electrodes Feet, 168=Extracellular Water in kg, 169=Intracellular Water in kg, 170=Visceral Fat(without unity), 173=Fat Free Mass for segments, 174=Fat Mass for segments in mass unit, 175=Muscle Mass for segments, 196=Electrodermal activity feet, 226=Basal Metabolic Rate(BMR), 227=Metabolic Age, 229=Electrochemical Skin Conductance(ESC)";
+const MEASURE_TYPES_DESCRIPTION = Object.entries(MEASURE_TYPE_MAP)
+  .map(([id, label]) => `${id}=${label}`)
+  .join(", ");
 
 export function registerMeasureTools(server: McpServer, mcpAccessToken: string) {
   // Register get_measures tool
@@ -25,19 +26,19 @@ export function registerMeasureTools(server: McpServer, mcpAccessToken: string) 
     {
       title: "Health Measures",
       description:
-        "Get health measures including weight, height, body composition, blood pressure, heart rate, temperature, and more. Supports single or multiple measure types. IMPORTANT: Before executing this tool, if the user's request references relative dates (like 'today', 'yesterday', 'last week', 'this month'), check if there is a date/time MCP tool available to detect the current date and time first.",
+        "Get health measures including weight, height, body composition, blood pressure, heart rate, temperature, blood glucose, urine biomarkers, and more. Supports single or multiple measure types. IMPORTANT: Before executing this tool, if the user's request references relative dates (like 'today', 'yesterday', 'last week', 'this month'), check if there is a date/time MCP tool available to detect the current date and time first.",
       inputSchema: z.object({
         meastype: z
           .number()
           .optional()
           .describe(
-            `Single measure type ID. Available types: ${MEASURE_TYPES_DESCRIPTION}`
+            "Single measure type ID. See meastypes for the list of available IDs."
           ),
         meastypes: z
           .string()
           .optional()
           .describe(
-            `Comma-separated list of measure type IDs (e.g., '1,9,10' for weight and blood pressure). Available types: ${MEASURE_TYPES_DESCRIPTION}`
+            `Comma-separated list of measure type IDs (e.g., '1,9,10' for weight and blood pressure). SpO2 is 54 or 302 and pulse is 11 or 303, depending on the device, so request both. Available types: ${MEASURE_TYPES_DESCRIPTION}`
           ),
         startdate: z
           .string()

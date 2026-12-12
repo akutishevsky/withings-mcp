@@ -5,6 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { makeToolHarness, ok } from "./helpers/tool-harness.js";
+import { MEASURE_TYPE_MAP } from "../src/withings/reference.js";
 
 let harness: ReturnType<typeof makeToolHarness>;
 
@@ -52,5 +53,31 @@ describe("get_workouts", () => {
     expect((await workout({ category: 99999 })).category).toBe(
       "Unknown category 99999"
     );
+  });
+});
+
+describe("get_measures", () => {
+  async function measure(fields: Record<string, unknown>) {
+    harness.respondWith(() =>
+      ok({ measuregrps: [{ grpid: 1, measures: [{ value: 1, unit: 0, ...fields }] }] })
+    );
+    return (await harness.call("get_measures")).data.measuregrps[0].measures[0];
+  }
+
+  test.each([
+    [147, "Urinary pH"],
+    [182, "Blood Glucose (mg/dL) - only for Smart Meter glucometers"],
+    [196, "Nerve Response Score (NRS), formerly Electrodermal activity feet"],
+    [302, "SpO2 (%) - only for Smart Meter pulse oximeters"],
+    [99999, "Unknown type 99999"],
+  ])("names measure type %d", async (type, label) => {
+    expect((await measure({ type })).type_description).toBe(label);
+  });
+
+  test("advertises every known measure type to the client", () => {
+    const text = harness.paramDescription("get_measures", "meastypes");
+    for (const [id, label] of Object.entries(MEASURE_TYPE_MAP)) {
+      expect(text).toContain(`${id}=${label}`);
+    }
   });
 });
