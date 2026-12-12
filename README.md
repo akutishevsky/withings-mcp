@@ -114,6 +114,8 @@ If you just want to use this MCP server with Claude Desktop without hosting anyt
 
 After authorization, Claude will have access to your Withings data!
 
+> **Newer Withings accounts**: if you created your Withings account after October 12, 2026, you may need a paid Withings+ membership to connect. Withings requires it for apps on its [free API plan](https://developer.withings.com/developer-guide/v3/withings-solutions/withings-api-plans/). Older accounts are not affected.
+
 ### Available Tools
 
 Once connected, Claude can use these tools to access your data:
