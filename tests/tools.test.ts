@@ -203,3 +203,7 @@ describe("enddate", () => {
     });
   });
 });
+
+test.each(["get_sleep", "get_hrv"])("%s explains the sleep state codes", (tool) => {
+  expect(harness.description(tool)).toContain("3=REM sleep");
+});

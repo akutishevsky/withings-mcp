@@ -8,6 +8,9 @@ import {
 import { withAnalytics, TOOL_ANNOTATIONS, toolResponse } from "./index.js";
 import type { SleepSummary } from "../types/withings.js";
 
+const SLEEP_STATES_DESCRIPTION =
+  "Each entry has a 'state': 0=awake, 1=light sleep, 2=deep sleep, 3=REM sleep, 4=manually entered sleep, 5=unspecified sleep, 15=out of bed.";
+
 export function registerSleepTools(server: McpServer, mcpAccessToken: string) {
   // Sleep v2 - Get: Dedicated HRV access
   server.registerTool(
@@ -15,7 +18,7 @@ export function registerSleepTools(server: McpServer, mcpAccessToken: string) {
     {
       title: "Heart Rate Variability During Sleep",
       description:
-        "Get heart rate variability (HRV) captured during sleep at minute-level resolution. Returns timestamp-keyed maps of RMSSD (root mean square of successive differences), SDNN (standard deviation of NN intervals), and HRV quality scores. RMSSD and SDNN values are in milliseconds; sample-map keys are Unix timestamps in seconds. Use one sleep period per request: Withings returns at most the first 24 hours after startdate. IMPORTANT: Before executing this tool, if the user's request references relative dates (like 'today', 'yesterday', or 'last night'), check if there is a date/time MCP tool available to detect the current date and time first.",
+        `Get heart rate variability (HRV) captured during sleep at minute-level resolution. ${SLEEP_STATES_DESCRIPTION} Returns timestamp-keyed maps of RMSSD (root mean square of successive differences), SDNN (standard deviation of NN intervals), and HRV quality scores. RMSSD and SDNN values are in milliseconds; sample-map keys are Unix timestamps in seconds. Use one sleep period per request: Withings returns at most the first 24 hours after startdate. IMPORTANT: Before executing this tool, if the user's request references relative dates (like 'today', 'yesterday', or 'last night'), check if there is a date/time MCP tool available to detect the current date and time first.`,
       inputSchema: z.object({
         startdate: z
           .string()
@@ -55,7 +58,7 @@ export function registerSleepTools(server: McpServer, mcpAccessToken: string) {
     {
       title: "Sleep Data",
       description:
-        "Get high-frequency sleep data captured during sleep, including sleep stages and health metrics at minute-level resolution. Use this for detailed analysis of sleep patterns. For aggregated summaries, use get_sleep_summary instead. Note: If startdate and enddate are separated by more than 24h, only the first 24h after startdate will be returned. IMPORTANT: Before executing this tool, if the user's request references relative dates (like 'today', 'yesterday', 'last week', 'this month'), check if there is a date/time MCP tool available to detect the current date and time first.",
+        `Get high-frequency sleep data captured during sleep, including sleep stages and health metrics at minute-level resolution. ${SLEEP_STATES_DESCRIPTION} Use this for detailed analysis of sleep patterns. For aggregated summaries, use get_sleep_summary instead. Note: If startdate and enddate are separated by more than 24h, only the first 24h after startdate will be returned. IMPORTANT: Before executing this tool, if the user's request references relative dates (like 'today', 'yesterday', 'last week', 'this month'), check if there is a date/time MCP tool available to detect the current date and time first.`,
       inputSchema: z.object({
         startdate: z
           .string()
