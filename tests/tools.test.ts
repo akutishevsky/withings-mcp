@@ -36,6 +36,18 @@ describe("get_workouts", () => {
     expect((await workout({ category })).category).toBe(label);
   });
 
+  test.each([
+    [13, "Body+"],
+    [93, "ScanWatch"],
+    [94, "ScanWatch 2"],
+    [95, "ScanWatch Light"],
+    [1060, "Google Health Connect"],
+    [1064, "Health Assistant"],
+    [99999, "Unknown model 99999"],
+  ])("names device model %d", async (model, label) => {
+    expect((await workout({ model })).model).toBe(label);
+  });
+
   test("keeps the ID of a category it does not know", async () => {
     expect((await workout({ category: 99999 })).category).toBe(
       "Unknown category 99999"

@@ -209,7 +209,9 @@ export const WORKOUT_CATEGORY_MAP: Record<number, string> = {
   597: "Australian Rules Football",
 };
 
-// Map of device model IDs to device names
+// Map of device model IDs to device names. The spec has one table for workouts
+// and a fuller one for every other endpoint; this is the union of both, because
+// the workout table leaves out current watches such as ScanWatch.
 export const DEVICE_MODEL_MAP: Record<number, string> = {
   1: "Withings WBS01",
   2: "Withings WBS03",
@@ -218,7 +220,13 @@ export const DEVICE_MODEL_MAP: Record<number, string> = {
   5: "Body+",
   6: "Body Cardio",
   7: "Body",
+  9: "Body Pro",
+  10: "Body Scan",
+  11: "WBS10",
+  12: "WBS11",
   13: "Body+",
+  17: "Body Pro 2",
+  18: "Body Comp",
   21: "Smart Baby Monitor",
   22: "Withings Home",
   41: "Withings Blood Pressure V1",
@@ -226,6 +234,10 @@ export const DEVICE_MODEL_MAP: Record<number, string> = {
   43: "Withings Blood Pressure V3",
   44: "BPM Core",
   45: "BPM Connect",
+  46: "BPM Connect Pro",
+  47: "BPM Pro 2",
+  48: "BPM Vision",
+  49: "WPM09",
   51: "Pulse",
   52: "Activite",
   53: "Activite (Pop, Steel)",
@@ -238,8 +250,15 @@ export const DEVICE_MODEL_MAP: Record<number, string> = {
   62: "Aura dock",
   63: "Sleep sensor",
   70: "Thermo",
+  71: "BeamO",
+  90: "Move",
   91: "Move ECG",
   92: "Move ECG",
+  93: "ScanWatch",
+  94: "ScanWatch 2",
+  95: "ScanWatch Light",
+  100: "WUP01",
+  102: "WPA02",
   1051: "iOS step tracker",
   1052: "iOS step tracker",
   1053: "Android step tracker",
@@ -249,6 +268,11 @@ export const DEVICE_MODEL_MAP: Record<number, string> = {
   1057: "HealthKit step iPhone tracker",
   1058: "HealthKit step Apple Watch tracker",
   1059: "HealthKit other step tracker",
-  1060: "Android step tracker",
+  1060: "Google Health Connect",
+  1061: "iGlucose Plus",
   1062: "Huawei tracker",
+  1063: "Lingo Sensor",
+  1064: "Health Assistant",
+  1065: "iGlucose Essential",
+  1066: "iPulse OX",
 };
